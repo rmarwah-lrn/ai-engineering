@@ -1,8 +1,11 @@
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from fastapi.testclient import TestClient
 
-from backend.main import INSTRUCTIONS
+from backend import db
+from backend.main import INSTRUCTIONS, app
 
 CLAIM = "/api/claims/CLM-1001"
 
@@ -19,6 +22,17 @@ def decide(client, decision="approve", payout=420.0):
     )
 
 
+def note(text):
+    return {
+        "kind": "note",
+        "text": text,
+        "seconds": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost": 0,
+    }
+
+
 def status(client):
     return client.get(CLAIM).json()["status"]
 
@@ -31,7 +45,7 @@ def test_start_moves_the_claim_to_in_progress(client):
 
 def test_steps_come_back_in_order(client):
     for text in ("Read the claim", "Read the policy"):
-        client.post(f"{CLAIM}/steps", json={"text": text})
+        client.post(f"{CLAIM}/steps", json=note(text))
     steps = client.get(f"{CLAIM}/steps").json()
     assert [s["text"] for s in steps] == ["Read the claim", "Read the policy"]
 
@@ -129,7 +143,7 @@ def test_runs_are_recorded(client):
 def test_concurrent_reads_and_writes(client):
     def read_and_write(i):
         wording = client.get("/api/policy-wording").status_code
-        step = client.post(f"{CLAIM}/steps", json={"text": f"step {i}"}).status_code
+        step = client.post(f"{CLAIM}/steps", json=note(f"step {i}")).status_code
         return wording, step
 
     with ThreadPoolExecutor(8) as pool:
@@ -140,7 +154,7 @@ def test_concurrent_reads_and_writes(client):
 
 def test_release_puts_a_failed_claim_back_in_the_queue(client):
     client.post(f"{CLAIM}/start")
-    client.post(f"{CLAIM}/steps", json={"text": "Stopped: rate limited"})
+    client.post(f"{CLAIM}/steps", json=note("Stopped: rate limited"))
     assert client.post(f"{CLAIM}/release").json() == {"status": "waiting"}
     assert status(client) == "waiting"
     assert [s["text"] for s in client.get(f"{CLAIM}/steps").json()] == [
@@ -154,3 +168,37 @@ def test_release_needs_a_claim_in_progress(client, payout):
     if payout is not None:
         decide(client, payout=payout)
     assert client.post(f"{CLAIM}/release").status_code == 409
+
+
+def test_steps_keep_their_kind_time_tokens_and_cost(client):
+    step = {
+        "kind": "model",
+        "text": "Asked for get_claim",
+        "seconds": 1.25,
+        "input_tokens": 900,
+        "output_tokens": 40,
+        "cost": 0.0002,
+    }
+    client.post(f"{CLAIM}/steps", json=step)
+    (recorded,) = client.get(f"{CLAIM}/steps").json()
+    assert {k: recorded[k] for k in step} == step
+
+
+def test_unknown_step_kind_is_rejected(client):
+    assert (
+        client.post(f"{CLAIM}/steps", json={**note("x"), "kind": "dream"}).status_code
+        == 422
+    )
+
+
+def test_startup_upgrades_an_older_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "old.db"))
+    with sqlite3.connect(db.path()) as conn:
+        conn.executescript(db.SCHEMA)
+        conn.execute("INSERT INTO claims VALUES ('CLM-1001', 0, 'decided', '{}')")
+        conn.execute("INSERT INTO steps (claim_id, text) VALUES ('CLM-1001', 'old')")
+    with TestClient(app) as client:
+        (step,) = client.get(f"{CLAIM}/steps").json()
+    assert step["text"] == "old"
+    assert step["kind"] == "note"
+    assert step["seconds"] == 0

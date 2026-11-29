@@ -1,10 +1,33 @@
-"""What one run of the agent cost, shared by both implementations."""
+"""What one run of the agent did and cost, shared by both implementations."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
-OnStep = Callable[[str], None]
 STEP_LENGTH = 300
+
+
+@dataclass
+class Step:
+    kind: Literal["model", "tool", "note"]
+    text: str
+    seconds: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost: float = 0.0
+
+
+OnStep = Callable[[Step], None]
+
+
+@dataclass
+class Job:
+    """One claim for the agent to work, with the tools it may use."""
+
+    claim_id: str
+    thread_id: str
+    tools: list[Callable[..., str]]
+    on_step: OnStep
 
 
 @dataclass
@@ -16,7 +39,12 @@ class Outcome:
 
 
 def describe(name: str, args: object, result: object) -> str:
-    """Describe one tool call as a step, keeping long results short."""
+    """Describe one tool call, keeping long results short."""
     text = str(result)
     short = text if len(text) <= STEP_LENGTH else text[:STEP_LENGTH] + "..."
     return f"{name}({args}) -> {short}"
+
+
+def model_call(tool_names: list[str]) -> str:
+    """Describe what one model call asked for."""
+    return f"Asked for {', '.join(tool_names)}" if tool_names else "Replied"

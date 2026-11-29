@@ -108,9 +108,9 @@ def release_claim(claim_id: str) -> None:
     call("POST", f"/claims/{claim_id}/release")
 
 
-def record_step(claim_id: str, text: str) -> None:
-    """Record one step of the agent's work."""
-    send(f"/claims/{claim_id}/steps", {"text": text})
+def record_step(claim_id: str, step: dict[str, Any]) -> None:
+    """Record one step of the agent's work: a model call, a tool call or a note."""
+    send(f"/claims/{claim_id}/steps", step)
 
 
 def record_run(claim_id: str, run: dict[str, Any]) -> None:

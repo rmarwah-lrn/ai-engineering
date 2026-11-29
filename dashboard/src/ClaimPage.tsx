@@ -47,12 +47,12 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
             }}
           />
           <DecisionPanel claim={claim} />
+          <Runs runs={claim.runs} />
           <Steps claimId={claimId} refresh={refresh} />
           <ClaimStory claim={claim} />
         </div>
         <div>
           <PolicyAndHistory claim={claim} />
-          <Runs runs={claim.runs} />
         </div>
       </div>
     </>

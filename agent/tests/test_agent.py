@@ -18,8 +18,10 @@ def test_works_a_claim_from_waiting_to_decided(implementation):
     assert claim["status"] == "decided"
     assert claim["decision"]["paid_amount"] == 420.0
     steps = [s["text"] for s in api.fetch("/claims/CLM-1001/steps")]
-    assert steps[0].startswith("get_claim(")
+    assert steps[0] == "Asked for get_claim"
+    assert steps[1].startswith("get_claim(")
     assert any(s.startswith("pay_claim(") for s in steps)
+    assert steps[-2] == "Replied"
     assert steps[-1] == "Finished: Approved, $420.00."
 
 
@@ -95,7 +97,8 @@ def test_a_failed_run_puts_the_claim_back_in_the_queue(implementation):
     assert claim["status"] == "waiting"
     assert claim["runs"] == []
     steps = [s["text"] for s in api.fetch("/claims/CLM-1001/steps")]
-    assert steps[0].startswith("get_claim(")
+    assert steps[0] == "Asked for get_claim"
+    assert steps[1].startswith("get_claim(")
     assert steps[-1] == "Stopped: ModelFailure: Error code: 429 - rate limit exceeded"
 
 
@@ -115,3 +118,37 @@ def test_models_retry_when_rate_limited(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     assert main.model().max_retries == 10
     assert main.openai_model()._client.max_retries == 10
+
+
+def test_records_a_timeline_of_model_and_tool_steps(implementation):
+    main.run("CLM-1001", "t-1", stub(implementation, 420.0))
+    steps = api.fetch("/claims/CLM-1001/steps")
+    kinds = [s["kind"] for s in steps]
+    assert kinds == [
+        "model",
+        "tool",
+        "model",
+        "tool",
+        "tool",
+        "tool",
+        "model",
+        "tool",
+        "model",
+        "tool",
+        "model",
+        "note",
+    ]
+    model_steps = [s for s in steps if s["kind"] == "model"]
+    assert [s["text"] for s in model_steps][:2] == [
+        "Asked for get_claim",
+        "Asked for get_policy, get_claim_history, get_policy_wording",
+    ]
+    assert all(
+        s["input_tokens"] == 100 and s["output_tokens"] == 10 for s in model_steps
+    )
+    assert [s["cost"] for s in model_steps] == pytest.approx(
+        [0.001, 0.001, 0.001, 0.001, 0.002]
+    )
+    assert all(s["seconds"] >= 0 for s in steps)
+    tool_steps = [s for s in steps if s["kind"] == "tool"]
+    assert all(s["input_tokens"] == 0 and s["cost"] == 0 for s in tool_steps)

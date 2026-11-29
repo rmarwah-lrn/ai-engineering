@@ -84,7 +84,12 @@ export interface History {
 
 export interface Step {
   step_id: number;
+  kind: "model" | "tool" | "note";
   text: string;
+  seconds: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost: number;
   created_at: string;
 }
 

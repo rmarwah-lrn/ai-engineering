@@ -2,6 +2,7 @@
 
 import os
 import time
+from dataclasses import asdict
 from typing import Any, Literal
 
 from agents import OpenAIChatCompletionsModel
@@ -11,6 +12,7 @@ from openai import AsyncOpenAI
 from pydantic import SecretStr
 
 from agent import api, langchain_agent, openai_agent
+from agent.usage import Job, Outcome, Step
 
 load_dotenv(override=True)
 
@@ -63,34 +65,38 @@ def openai_model() -> OpenAIChatCompletionsModel:
     return OpenAIChatCompletionsModel(model=model_name(), openai_client=client)
 
 
+def execute(job: Job, impl: str, llm: Any) -> Outcome:
+    """Work one claim with the given implementation."""
+    instructions = api.get_instructions()
+    if impl == "openai":
+        return openai_agent.run(
+            job, instructions, llm or openai_model(), reasoning_effort()
+        )
+    return langchain_agent.run(job, instructions, llm or model())
+
+
+def stopped(error: Exception) -> Step:
+    """Describe why a run stopped."""
+    return Step("note", f"Stopped: {type(error).__name__}: {str(error)[:300]}")
+
+
 def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
     """Run the agent on one claim, record its steps and stats, return its reply."""
     impl = implementation()
-    instructions = api.get_instructions()
     api.start_claim(claim_id)
     started = time.perf_counter()
 
-    def on_step(text: str) -> None:
-        api.record_step(claim_id, text)
+    def on_step(step: Step) -> None:
+        api.record_step(claim_id, asdict(step))
 
     try:
-        if impl == "openai":
-            outcome = openai_agent.run(
-                claim_id,
-                instructions,
-                llm or openai_model(),
-                reasoning_effort(),
-                on_step,
-            )
-        else:
-            outcome = langchain_agent.run(
-                claim_id, thread_id, instructions, llm or model(), on_step
-            )
+        job = Job(claim_id, thread_id, api.TOOLS, on_step)
+        outcome = execute(job, impl, llm)
     except Exception as error:
-        on_step(f"Stopped: {type(error).__name__}: {str(error)[:300]}")
+        on_step(stopped(error))
         api.release_claim(claim_id)
         raise
-    on_step(f"Finished: {outcome.reply}")
+    on_step(Step("note", f"Finished: {outcome.reply}"))
     api.record_run(
         claim_id,
         {

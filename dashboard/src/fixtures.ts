@@ -116,9 +116,31 @@ export const history: History = {
   ],
 };
 
+function step(
+  step_id: number,
+  kind: Step["kind"],
+  text: string,
+  seconds = 0,
+  tokens: [number, number, number] = [0, 0, 0],
+): Step {
+  const [input_tokens, output_tokens, cost] = tokens;
+  return {
+    step_id,
+    kind,
+    text,
+    seconds,
+    input_tokens,
+    output_tokens,
+    cost,
+    created_at: "",
+  };
+}
+
 export const steps: Step[] = [
-  { step_id: 1, text: "get_claim(CLM-1001) -> {...}", created_at: "" },
-  { step_id: 2, text: "Finished: Approved.", created_at: "" },
+  step(1, "model", "Asked for get_claim", 1.52, [1200, 30, 0.0002]),
+  step(2, "tool", "get_claim(CLM-1001) -> {...}", 0.04),
+  step(3, "model", "Replied", 2.25, [2400, 90, 0.0004]),
+  step(4, "note", "Finished: Approved."),
 ];
 
 export const handlers: Handler[] = [

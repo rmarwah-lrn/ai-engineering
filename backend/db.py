@@ -50,6 +50,23 @@ CREATE TABLE runs (
 );
 """
 
+# Added after the pilot. upgrade() adds them to a database made before then.
+STEP_COLUMNS = {
+    "kind": "TEXT NOT NULL DEFAULT 'note'",
+    "seconds": "REAL NOT NULL DEFAULT 0",
+    "input_tokens": "INTEGER NOT NULL DEFAULT 0",
+    "output_tokens": "INTEGER NOT NULL DEFAULT 0",
+    "cost": "REAL NOT NULL DEFAULT 0",
+}
+
+
+def upgrade(db: sqlite3.Connection) -> None:
+    """Bring a database up to the current schema, keeping its data."""
+    existing = {row["name"] for row in db.execute("PRAGMA table_info(steps)")}
+    for name, definition in STEP_COLUMNS.items():
+        if name not in existing:
+            db.execute(f"ALTER TABLE steps ADD COLUMN {name} {definition}")
+
 
 def path() -> Path:
     """Return the database file, from UNDERCOVER_DB or the default."""
@@ -70,6 +87,7 @@ def seed() -> None:
     handlers = load("handlers.json")
     with connect() as db:
         db.executescript(SCHEMA)
+        upgrade(db)
         db.executemany(
             "INSERT INTO claims VALUES (?, ?, 'waiting', ?)",
             [(c["claim_id"], i, json.dumps(c)) for i, c in enumerate(claims)],

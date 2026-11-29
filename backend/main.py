@@ -15,9 +15,11 @@ from backend import db
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Seed the database on startup if it doesn't exist yet."""
+    """Seed the database on startup if it doesn't exist yet, or upgrade it."""
     if not db.path().exists():
         db.seed()
+    with db.connect() as conn:
+        db.upgrade(conn)
     yield
 
 
@@ -154,7 +156,12 @@ def list_handlers(conn: Db) -> list[dict[str, Any]]:
 
 
 class Step(BaseModel):
+    kind: Literal["model", "tool", "note"]
     text: str
+    seconds: float
+    input_tokens: int
+    output_tokens: int
+    cost: float
 
 
 class Decision(BaseModel):
@@ -230,8 +237,8 @@ def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
     """List the agent's steps on a claim, oldest first."""
     status_of(conn, claim_id)
     rows = conn.execute(
-        "SELECT step_id, text, created_at FROM steps WHERE claim_id = ? "
-        "ORDER BY step_id",
+        "SELECT step_id, kind, text, seconds, input_tokens, output_tokens, cost,"
+        " created_at FROM steps WHERE claim_id = ? ORDER BY step_id",
         (claim_id,),
     ).fetchall()
     return [dict(row) for row in rows]
@@ -239,10 +246,20 @@ def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
 
 @app.post("/api/claims/{claim_id}/steps", operation_id="record_step")
 def record_step(claim_id: str, step: Step, conn: Db) -> dict[str, str]:
-    """Record one step of the agent's work on a claim."""
+    """Record one step of the agent's work: a model call, a tool call or a note."""
     status_of(conn, claim_id)
     conn.execute(
-        "INSERT INTO steps (claim_id, text) VALUES (?, ?)", (claim_id, step.text)
+        "INSERT INTO steps (claim_id, kind, text, seconds, input_tokens,"
+        " output_tokens, cost) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            claim_id,
+            step.kind,
+            step.text,
+            step.seconds,
+            step.input_tokens,
+            step.output_tokens,
+            step.cost,
+        ),
     )
     return {"status": "recorded"}
 

@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -49,13 +50,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("shows the agent's steps in order", async () => {
+it("shows a timeline of the agent's steps with time, tokens and cost", async () => {
   vi.stubGlobal("fetch", vi.fn(fakeApi(routesFor(claim))));
   render(<App />);
-  const items = await screen.findAllByRole("listitem");
-  expect(items.map((item) => item.textContent)).toEqual(
-    expect.arrayContaining(steps.map((step) => step.text)),
+  const timeline = within(
+    (await screen.findByText("What the agent did")).closest("section") ??
+      document.body,
   );
+  const rows = timeline.getAllByRole("row").slice(1, -1);
+  expect(rows.map((row) => row.querySelector(".kind")?.textContent)).toEqual([
+    "Model",
+    "Tool",
+    "Model",
+    "Note",
+  ]);
+  expect(rows[0].textContent).toContain("Asked for get_claim");
+  expect(rows[0].textContent).toContain("1.52s");
+  expect(rows[0].textContent).toContain("1,200 / 30");
+  expect(rows[0].textContent).toContain("$0.0002");
+  expect(rows[1].textContent).toContain("0.04s");
+  expect(rows[1].querySelector("summary")?.textContent).toBe(
+    "get_claim(CLM-1001)",
+  );
+  expect(rows[1].textContent).not.toContain("$");
+  expect(rows[3].textContent).toBe("NoteFinished: Approved.");
+  expect(timeline.getByText("2 model calls, 1 tool calls")).toBeDefined();
+  expect(timeline.getByText("3.81s")).toBeDefined();
+  expect(timeline.getByText("3,600 / 120")).toBeDefined();
+  expect(timeline.getByText("$0.0006")).toBeDefined();
 });
 
 it("says when the agent has not started", async () => {
@@ -159,11 +181,11 @@ it("keeps polling after the decision until the run's stats arrive", async () => 
   routes["/claims/CLM-1001"] = claim;
   routes["/claims/CLM-1001/steps"] = [
     ...steps,
-    { step_id: 3, text: "pay_claim(...) -> paid", created_at: "" },
+    { ...steps[1], step_id: 5, text: "pay_claim(...) -> paid" },
   ];
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(await screen.findByText("Agent runs")).toBeDefined();
-  expect(screen.getByText("pay_claim(...) -> paid")).toBeDefined();
+  expect(screen.getByText("pay_claim(...)")).toBeDefined();
 });
 
 it("never shows the last claim's policy on the next claim", async () => {

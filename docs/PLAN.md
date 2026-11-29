@@ -133,3 +133,34 @@ Added after the pilot, at the student's request. The first full run of the queue
 - [x] A command-line test where one claim fails and the next succeeds prints both and reports one failure in the totals.
 - [x] CLM-1011 is released through the API, and `uv run -m agent` works the rest of the queue against the real model.
 - [x] `npm run check` passes.
+
+## Phase 9: A timeline of each run
+
+Added at the student's request, for observability inside a run. Every step gets a kind (`model`, `tool` or `note`), its duration, and, for a model call, its tokens and cost. Both implementations record each model call as a step (what it asked for: which tools, or the final reply) as well as each tool call, timed from the framework's start and end hooks. `record_step` takes all of these. The database gains the new step columns on startup, keeping the existing development data. The claim page shows the steps as a timeline: kind, what happened, time, tokens and cost, with the run's totals.
+
+- [x] `record_step` stores and `list_steps` returns each step's kind, seconds, tokens and cost.
+- [x] Starting the backend on a database from before this phase adds the columns and keeps its claims, decisions and steps.
+- [x] Stub-model tests for both implementations record model steps with the scripted tokens and cost, and tool steps with a duration, in order.
+- [x] vitest covers the timeline: model and tool steps, their time, tokens and cost.
+- [x] In the browser, a claim worked by the real agent shows its timeline.
+- [x] `npm run check` passes.
+
+## Phase 10: The queue summary
+
+A summary at the top of the queue page, from a new `get_queue_summary` operation (`GET /api/summary`): the claims in each status, the decisions (approve, decline, refer), the total approved, paid and waiting for sign-off, and the agent's runs for each implementation: runs, total and average time, tokens and cost.
+
+- [ ] `GET /api/summary` on a fresh database shows 25 waiting claims and no runs; after a decision, a payment and a run it shows them.
+- [ ] vitest covers the summary panel.
+- [ ] In the browser, the summary on the development data matches the queue below it.
+- [ ] `npm run check` passes.
+
+## Phase 11: Head-to-head comparison of the two implementations
+
+`uv run -m agent.compare` runs both implementations on every claim in the queue, or `uv run -m agent.compare CLM-1001 CLM-1002` on some, as dry runs. In a dry run the agent reads the claim through the API as usual, but `record_decision` and `pay_claim` only capture what the agent decided and change nothing, so the queue, its decisions and its payments are untouched. Each dry run is recorded with the new `record_comparison` operation (`POST /api/comparisons`): the implementation, model, decision, payout, reasons, policy section, time, tokens, cost and timeline. `list_comparisons` (`GET /api/comparisons`) returns the latest batch. A Compare page in the dashboard shows each claim with the two implementations side by side, whether they agree, and totals for each: decisions, agreement, time, tokens and cost. Scoring against the handlers' decisions stays for Week 2 Day 4.
+
+- [ ] A stub-model test runs a comparison of one claim with both implementations and leaves the claim's status, decision, payments, steps and runs unchanged.
+- [ ] The comparison records both implementations' decisions, payouts, stats and timelines, and `GET /api/comparisons` returns the latest batch only.
+- [ ] vitest covers the Compare page: side by side, agreement, totals.
+- [ ] e2e: comparisons recorded through the API show on the Compare page.
+- [ ] `uv run -m agent.compare` against the real model compares the whole queue, and the Compare page shows it.
+- [ ] `npm run check` passes.

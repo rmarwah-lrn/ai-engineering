@@ -1,24 +1,59 @@
 """The UnderCover Agent on LangChain's create_agent."""
 
+import time
 from typing import Any
 from uuid import UUID
 
 from langchain.agents import create_agent
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.tools import tool
 
-from agent import api
-from agent.usage import OnStep, Outcome, describe
+from agent.usage import Job, OnStep, Outcome, Step, describe, model_call
+
+
+def cost_of(message: AIMessage) -> float:
+    """Return the cost OpenRouter reported for one model response."""
+    return message.response_metadata.get("token_usage", {}).get("cost", 0.0)
 
 
 class StepRecorder(BaseCallbackHandler):
-    """Report each tool call, with its result, as a step."""
+    """Report each model call and each tool call as a timed step."""
 
     def __init__(self, on_step: OnStep) -> None:
         self.on_step = on_step
-        self.calls: dict[UUID, tuple[str, str]] = {}
+        self.started: dict[UUID, float] = {}
+        self.tools: dict[UUID, tuple[str, str]] = {}
+
+    def on_chat_model_start(
+        self,
+        serialized: dict[str, Any],
+        messages: list[list[BaseMessage]],
+        *,
+        run_id: UUID,
+        **kwargs: Any,
+    ) -> None:
+        self.started[run_id] = time.perf_counter()
+
+    def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
+        seconds = time.perf_counter() - self.started.pop(run_id)
+        generation = response.generations[0][0]
+        message = generation.message if isinstance(generation, ChatGeneration) else None
+        if not isinstance(message, AIMessage):
+            return
+        usage = message.usage_metadata or {"input_tokens": 0, "output_tokens": 0}
+        self.on_step(
+            Step(
+                "model",
+                model_call([call["name"] for call in message.tool_calls]),
+                seconds,
+                usage["input_tokens"],
+                usage["output_tokens"],
+                cost_of(message),
+            )
+        )
 
     def on_tool_start(
         self,
@@ -28,29 +63,26 @@ class StepRecorder(BaseCallbackHandler):
         run_id: UUID,
         **kwargs: Any,
     ) -> None:
-        self.calls[run_id] = (serialized["name"], input_str)
+        self.started[run_id] = time.perf_counter()
+        self.tools[run_id] = (serialized["name"], input_str)
 
     def on_tool_end(self, output: Any, *, run_id: UUID, **kwargs: Any) -> None:
-        name, args = self.calls.pop(run_id)
-        self.on_step(describe(name, args, getattr(output, "content", output)))
+        seconds = time.perf_counter() - self.started.pop(run_id)
+        name, args = self.tools.pop(run_id)
+        text = describe(name, args, getattr(output, "content", output))
+        self.on_step(Step("tool", text, seconds))
 
 
-def run(
-    claim_id: str,
-    thread_id: str,
-    instructions: str,
-    llm: BaseChatModel,
-    on_step: OnStep,
-) -> Outcome:
+def run(job: Job, instructions: str, llm: BaseChatModel) -> Outcome:
     """Work one claim with create_agent and add up the usage."""
     agent = create_agent(
-        llm, tools=[tool(t) for t in api.TOOLS], system_prompt=instructions
+        llm, tools=[tool(t) for t in job.tools], system_prompt=instructions
     )
     result = agent.invoke(
-        {"messages": [{"role": "user", "content": f"Claim {claim_id}"}]},
+        {"messages": [{"role": "user", "content": f"Claim {job.claim_id}"}]},
         config={
-            "configurable": {"thread_id": thread_id},
-            "callbacks": [StepRecorder(on_step)],
+            "configurable": {"thread_id": job.thread_id},
+            "callbacks": [StepRecorder(job.on_step)],
         },
     )
     replies = [m for m in result["messages"] if isinstance(m, AIMessage)]
@@ -59,7 +91,5 @@ def run(
         reply=result["messages"][-1].text,
         input_tokens=sum(u["input_tokens"] for u in usage),
         output_tokens=sum(u["output_tokens"] for u in usage),
-        cost=sum(
-            m.response_metadata.get("token_usage", {}).get("cost", 0.0) for m in replies
-        ),
+        cost=sum(cost_of(m) for m in replies),
     )
