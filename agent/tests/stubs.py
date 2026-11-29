@@ -52,28 +52,34 @@ class LangChainStub(GenericFakeChatModel):
         return self
 
 
-def langchain_stub(script: list[dict[str, Any]]) -> LangChainStub:
-    return LangChainStub(
-        messages=iter(
-            AIMessage(
-                content=turn.get("text", ""),
-                tool_calls=[
-                    {"name": name, "args": args, "id": f"call-{i}"}
-                    for i, (name, args) in enumerate(turn.get("calls", []))
-                ],
-                usage_metadata={**USAGE, "total_tokens": 110},
-                response_metadata={"token_usage": {"cost": turn["cost"]}},
-            )
-            for turn in script
+class ModelFailure(Exception):
+    """What a stub model raises for a turn scripted as an error."""
+
+
+def messages(script: list[dict[str, Any]]):
+    for turn in script:
+        if "error" in turn:
+            raise ModelFailure(turn["error"])
+        yield AIMessage(
+            content=turn.get("text", ""),
+            tool_calls=[
+                {"name": name, "args": args, "id": f"call-{i}"}
+                for i, (name, args) in enumerate(turn.get("calls", []))
+            ],
+            usage_metadata={**USAGE, "total_tokens": 110},
+            response_metadata={"token_usage": {"cost": turn["cost"]}},
         )
-    )
+
+
+def langchain_stub(script: list[dict[str, Any]]) -> LangChainStub:
+    return LangChainStub(messages=messages(script))
 
 
 class OpenAIStub(Model):
     """An Agents SDK model that gives scripted responses."""
 
     def __init__(self, script: list[dict[str, Any]]) -> None:
-        self.responses = iter(self.response(i, t) for i, t in enumerate(script))
+        self.turns = iter(enumerate(script))
 
     @staticmethod
     def response(n: int, turn: dict[str, Any]) -> ModelResponse:
@@ -110,14 +116,19 @@ class OpenAIStub(Model):
         )
 
     async def get_response(self, *args, **kwargs) -> ModelResponse:
-        return next(self.responses)
+        n, turn = next(self.turns)
+        if "error" in turn:
+            raise ModelFailure(turn["error"])
+        return self.response(n, turn)
 
     def stream_response(self, *args, **kwargs):
         raise NotImplementedError
 
 
-def stub(implementation: str, payout: float) -> Any:
+def stub(implementation: str, payout: float, fail: bool = False) -> Any:
     script = turns(payout)
+    if fail:
+        script = [script[0], {"error": "Error code: 429 - rate limit exceeded"}]
     return (
         langchain_stub(script) if implementation == "langchain" else OpenAIStub(script)
     )

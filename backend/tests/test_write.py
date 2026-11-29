@@ -136,3 +136,21 @@ def test_concurrent_reads_and_writes(client):
         results = list(pool.map(read_and_write, range(40)))
     assert set(results) == {(200, 200)}
     assert len(client.get(f"{CLAIM}/steps").json()) == 40
+
+
+def test_release_puts_a_failed_claim_back_in_the_queue(client):
+    client.post(f"{CLAIM}/start")
+    client.post(f"{CLAIM}/steps", json={"text": "Stopped: rate limited"})
+    assert client.post(f"{CLAIM}/release").json() == {"status": "waiting"}
+    assert status(client) == "waiting"
+    assert [s["text"] for s in client.get(f"{CLAIM}/steps").json()] == [
+        "Stopped: rate limited"
+    ]
+    assert client.post(f"{CLAIM}/start").json() == {"status": "in_progress"}
+
+
+@pytest.mark.parametrize("payout", [None, 420.0, 1250.0])
+def test_release_needs_a_claim_in_progress(client, payout):
+    if payout is not None:
+        decide(client, payout=payout)
+    assert client.post(f"{CLAIM}/release").status_code == 409

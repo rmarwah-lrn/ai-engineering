@@ -7,9 +7,13 @@ from agent import api
 from agent.main import implementation, model_name, run
 
 
-def work(claim_id: str) -> tuple[float, float]:
-    """Work one claim, print its decision, time and cost, and return the last two."""
-    run(claim_id, f"{claim_id}-{uuid.uuid4().hex[:8]}")
+def work(claim_id: str) -> tuple[float, float] | None:
+    """Work one claim and print the result; return its time and cost, or None."""
+    try:
+        run(claim_id, f"{claim_id}-{uuid.uuid4().hex[:8]}")
+    except Exception as error:  # one failed claim must not stop the queue
+        print(f"{claim_id}  failed   {type(error).__name__}: {str(error)[:120]}")
+        return None
     claim = api.fetch(f"/claims/{claim_id}")
     decision = claim["decision"] or {"decision": "none", "payout": 0.0}
     stats = claim["runs"][-1]
@@ -26,9 +30,12 @@ def main(claim_ids: list[str]) -> None:
         print("No waiting claims.")
         return
     results = [work(claim_id) for claim_id in claim_ids]
+    done = [r for r in results if r is not None]
+    failed = len(results) - len(done)
     print(
-        f"{len(results)} claims  {sum(s for s, _ in results):.1f}s  "
-        f"${sum(c for _, c in results):.4f}  ({implementation()}, {model_name()})"
+        f"{len(done)} claims  {sum(s for s, _ in done):.1f}s  "
+        f"${sum(c for _, c in done):.4f}  ({implementation()}, {model_name()})"
+        + (f"  {failed} failed and back in the queue" if failed else "")
     )
 
 

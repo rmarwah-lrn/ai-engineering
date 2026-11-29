@@ -103,6 +103,11 @@ def start_claim(claim_id: str) -> None:
     send(f"/claims/{claim_id}/start")
 
 
+def release_claim(claim_id: str) -> None:
+    """Put a claim back in the queue after a failed run, if it has no decision."""
+    call("POST", f"/claims/{claim_id}/release")
+
+
 def record_step(claim_id: str, text: str) -> None:
     """Record one step of the agent's work."""
     send(f"/claims/{claim_id}/steps", {"text": text})

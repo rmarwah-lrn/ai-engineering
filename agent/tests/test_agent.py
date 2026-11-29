@@ -86,3 +86,32 @@ def test_unknown_implementation_stops(monkeypatch):
     monkeypatch.setenv("AGENT_IMPL", "crewai")
     with pytest.raises(SystemExit, match="langchain, openai"):
         main.implementation()
+
+
+def test_a_failed_run_puts_the_claim_back_in_the_queue(implementation):
+    with pytest.raises(Exception, match="429"):
+        main.run("CLM-1001", "t-1", stub(implementation, 420.0, fail=True))
+    claim = api.fetch("/claims/CLM-1001")
+    assert claim["status"] == "waiting"
+    assert claim["runs"] == []
+    steps = [s["text"] for s in api.fetch("/claims/CLM-1001/steps")]
+    assert steps[0].startswith("get_claim(")
+    assert steps[-1] == "Stopped: ModelFailure: Error code: 429 - rate limit exceeded"
+
+
+def test_command_line_carries_on_after_a_failure(implementation, monkeypatch, capsys):
+    models = iter([stub(implementation, 420.0, fail=True), stub(implementation, 420.0)])
+    monkeypatch.setattr(main, "model", lambda: next(models))
+    monkeypatch.setattr(main, "openai_model", lambda: next(models))
+    cli.main(["CLM-1001", "CLM-1001"])
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("CLM-1001  failed   ModelFailure: Error code: 429")
+    assert out[1].startswith("CLM-1001  approve")
+    assert out[2].startswith("1 claims")
+    assert out[2].endswith("1 failed and back in the queue")
+
+
+def test_models_retry_when_rate_limited(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    assert main.model().max_retries == 10
+    assert main.openai_model()._client.max_retries == 10

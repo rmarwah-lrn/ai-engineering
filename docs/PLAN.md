@@ -122,3 +122,14 @@ Playwright starts its own backend and dashboard on separate ports with a throwaw
 - [x] e2e: a run recorded through the API shows its implementation, model, time, tokens and cost on the claim page.
 - [x] `docs/STATUS.md` describes what's built and lists every command: `npm run dev`, `npm run check`, `uv run -m backend.seed`, `uv run -m agent`, `uv run -m agent CLM-1001`, and how `AGENT_IMPL` and `MODEL_NAME` choose the implementation and the model.
 - [x] `npm run check` passes.
+
+## Phase 8: Recovering from a failed run
+
+Added after the pilot, at the student's request. The first full run of the queue stopped on OpenRouter's limit for new accounts (20 requests a minute for the model) and left CLM-1011 stuck `in_progress`. The model calls now retry with backoff when they are rate limited: up to 10 retries in both implementations, which spans about a minute. When a run fails anyway, the agent records a step saying why, and the backend's new `release_claim` operation (`POST /api/claims/{claim_id}/release`) moves the claim back to `waiting` so it can be worked again. `uv run -m agent` then carries on with the next claim, and its totals say how many failed.
+
+- [x] `release_claim` moves an `in_progress` claim back to `waiting` and keeps its steps; it returns 409 for a claim that is waiting, decided or waiting for sign-off.
+- [x] Both implementations retry a rate-limited model call up to 10 times, checked by a test of each model's settings.
+- [x] A stub-model test where the model fails partway through, for each implementation, leaves the claim `waiting` with a step saying why.
+- [x] A command-line test where one claim fails and the next succeeds prints both and reports one failure in the totals.
+- [x] CLM-1011 is released through the API, and `uv run -m agent` works the rest of the queue against the real model.
+- [x] `npm run check` passes.

@@ -17,6 +17,9 @@ load_dotenv(override=True)
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
 IMPLEMENTATIONS = ("langchain", "openai")
+# The OpenAI client backs off up to 8 seconds between retries, so 10 retries
+# outlast OpenRouter's per-minute rate limits.
+MAX_RETRIES = 10
 
 
 def model_name() -> str:
@@ -46,13 +49,16 @@ def model() -> ChatOpenAI:
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
         reasoning_effort=reasoning_effort(),
+        max_retries=MAX_RETRIES,
     )
 
 
 def openai_model() -> OpenAIChatCompletionsModel:
     """Return the Agents SDK model on OpenRouter."""
     client = AsyncOpenAI(
-        base_url=OPENROUTER_BASE_URL, api_key=os.environ["OPENROUTER_API_KEY"]
+        base_url=OPENROUTER_BASE_URL,
+        api_key=os.environ["OPENROUTER_API_KEY"],
+        max_retries=MAX_RETRIES,
     )
     return OpenAIChatCompletionsModel(model=model_name(), openai_client=client)
 
@@ -67,14 +73,23 @@ def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
     def on_step(text: str) -> None:
         api.record_step(claim_id, text)
 
-    if impl == "openai":
-        outcome = openai_agent.run(
-            claim_id, instructions, llm or openai_model(), reasoning_effort(), on_step
-        )
-    else:
-        outcome = langchain_agent.run(
-            claim_id, thread_id, instructions, llm or model(), on_step
-        )
+    try:
+        if impl == "openai":
+            outcome = openai_agent.run(
+                claim_id,
+                instructions,
+                llm or openai_model(),
+                reasoning_effort(),
+                on_step,
+            )
+        else:
+            outcome = langchain_agent.run(
+                claim_id, thread_id, instructions, llm or model(), on_step
+            )
+    except Exception as error:
+        on_step(f"Stopped: {type(error).__name__}: {str(error)[:300]}")
+        api.release_claim(claim_id)
+        raise
     on_step(f"Finished: {outcome.reply}")
     api.record_run(
         claim_id,

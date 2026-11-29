@@ -216,6 +216,15 @@ def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     return {"status": "in_progress"}
 
 
+@app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
+def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
+    """Put a claim whose run failed back in the queue as waiting."""
+    if status_of(conn, claim_id) != "in_progress":
+        raise HTTPException(409, f"{claim_id} is not in progress")
+    set_status(conn, claim_id, "waiting")
+    return {"status": "waiting"}
+
+
 @app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")
 def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
     """List the agent's steps on a claim, oldest first."""
