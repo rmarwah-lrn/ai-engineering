@@ -1,0 +1,209 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { App } from "./App";
+import type { Claim } from "./api";
+import {
+  claim,
+  fakeApi,
+  handlers,
+  history,
+  policy,
+  type Routes,
+  steps,
+} from "./fixtures";
+
+const awaiting: Claim = {
+  ...claim,
+  status: "awaiting_signoff",
+  decision: claim.decision && {
+    ...claim.decision,
+    signed_off_by: null,
+    paid_amount: null,
+  },
+};
+
+function routesFor(current: Claim): Routes {
+  return {
+    "/claims/CLM-1001": current,
+    "/claims/CLM-1001/steps": steps,
+    "/policies/POL-2001": policy,
+    "/customers/CUS-3001/history": history,
+    "/handlers": handlers,
+    "/instructions": { text: "You are the UnderCover Agent." },
+  };
+}
+
+beforeEach(() => {
+  window.location.hash = "#/claims/CLM-1001";
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("shows the agent's steps in order", async () => {
+  vi.stubGlobal("fetch", vi.fn(fakeApi(routesFor(claim))));
+  render(<App />);
+  const items = await screen.findAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toEqual(
+    expect.arrayContaining(steps.map((step) => step.text)),
+  );
+});
+
+it("says when the agent has not started", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      fakeApi({
+        ...routesFor({ ...claim, decision: null }),
+        "/claims/CLM-1001/steps": [],
+      }),
+    ),
+  );
+  render(<App />);
+  expect(
+    await screen.findByText("The agent has not started on this claim."),
+  ).toBeDefined();
+});
+
+it("shows each run's implementation, model, time, tokens and cost", async () => {
+  vi.stubGlobal("fetch", vi.fn(fakeApi(routesFor(claim))));
+  render(<App />);
+  expect(await screen.findByText("Agent runs")).toBeDefined();
+  expect(screen.getByText("openai")).toBeDefined();
+  expect(screen.getByText("openai/gpt-6-luna")).toBeDefined();
+  expect(screen.getByText("9.6s")).toBeDefined();
+  expect(screen.getByText("14,443 / 479")).toBeDefined();
+  expect(screen.getByText("$0.0009")).toBeDefined();
+});
+
+it("signs off a payout and then shows it paid", async () => {
+  const routes = routesFor(awaiting);
+  const posts: [string, unknown][] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      fakeApi(routes, (path, body) => {
+        posts.push([path, body]);
+        routes["/claims/CLM-1001"] = claim;
+      }),
+    ),
+  );
+  render(<App />);
+  const button = await screen.findByRole("button", {
+    name: "Sign off and pay $1,250.00",
+  });
+  expect(button.hasAttribute("disabled")).toBe(true);
+  await screen.findByRole("option", { name: /Dana Whitfield/ });
+  fireEvent.change(screen.getByLabelText("Handler"), {
+    target: { value: "HND-01" },
+  });
+  fireEvent.click(button);
+  expect(await screen.findByText(/after sign-off by HND-01/)).toBeDefined();
+  expect(posts).toEqual([
+    ["/claims/CLM-1001/sign-off", { handler_id: "HND-01" }],
+  ]);
+  expect(screen.queryByText("Sign-off needed")).toBeNull();
+});
+
+it("says when a sign-off fails", async () => {
+  const routes = routesFor(awaiting);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Promise.resolve(new Response("{}", { status: 409 }))
+        : fakeApi(routes)(input),
+    ),
+  );
+  render(<App />);
+  await screen.findByRole("option", { name: /Dana Whitfield/ });
+  fireEvent.change(screen.getByLabelText("Handler"), {
+    target: { value: "HND-01" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Sign off and pay/ }));
+  expect((await screen.findByRole("alert")).textContent).toContain("409");
+});
+
+it("polls a claim while the agent works on it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const routes = routesFor({
+    ...claim,
+    status: "in_progress",
+    decision: null,
+    runs: [],
+  });
+  vi.stubGlobal("fetch", vi.fn(fakeApi(routes)));
+  render(<App />);
+  expect(await screen.findByText("In progress")).toBeDefined();
+  routes["/claims/CLM-1001"] = claim;
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(await screen.findByText("Decided")).toBeDefined();
+});
+
+it("keeps polling after the decision until the run's stats arrive", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const routes = routesFor({ ...claim, runs: [] });
+  vi.stubGlobal("fetch", vi.fn(fakeApi(routes)));
+  render(<App />);
+  expect(await screen.findByText("Decided")).toBeDefined();
+  expect(screen.queryByText("Agent runs")).toBeNull();
+  routes["/claims/CLM-1001"] = claim;
+  routes["/claims/CLM-1001/steps"] = [
+    ...steps,
+    { step_id: 3, text: "pay_claim(...) -> paid", created_at: "" },
+  ];
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(await screen.findByText("Agent runs")).toBeDefined();
+  expect(screen.getByText("pay_claim(...) -> paid")).toBeDefined();
+});
+
+it("never shows the last claim's policy on the next claim", async () => {
+  const routes = routesFor(claim);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string) =>
+      input === "/api/policies/POL-2002"
+        ? new Promise<Response>(() => undefined)
+        : fakeApi(routes)(input),
+    ),
+  );
+  routes["/claims/CLM-1002"] = {
+    ...claim,
+    claim_id: "CLM-1002",
+    policy_id: "POL-2002",
+    summary: "Another claim",
+  };
+  render(<App />);
+  expect(await screen.findByText("UnderCover Premium")).toBeDefined();
+  window.location.hash = "#/claims/CLM-1002";
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  expect(await screen.findByText("Another claim")).toBeDefined();
+  expect(screen.queryByText("UnderCover Premium")).toBeNull();
+});
+
+it("shows the agent's instructions, read only", async () => {
+  window.location.hash = "#/instructions";
+  vi.stubGlobal("fetch", vi.fn(fakeApi(routesFor(claim))));
+  render(<App />);
+  expect(
+    await screen.findByText("You are the UnderCover Agent."),
+  ).toBeDefined();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("says when the instructions cannot load", async () => {
+  window.location.hash = "#/instructions";
+  vi.stubGlobal("fetch", vi.fn(fakeApi({})));
+  render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toContain("404");
+});

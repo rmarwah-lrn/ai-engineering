@@ -1,11 +1,32 @@
+import { useEffect, useState } from "react";
 import { type Claim, endpoints } from "./api";
 import { ClaimStory, HistoryPanel, PolicyPanel } from "./ClaimDetails";
 import { DecisionPanel } from "./DecisionPanel";
+import { Runs } from "./Runs";
+import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
+import { Steps } from "./Steps";
 import { useApi } from "./useApi";
 
+const POLL_MS = 2000;
+
 export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
-  const claim = useApi(endpoints.claim(claimId));
+  const [refresh, setRefresh] = useState(0);
+  const claim = useApi(endpoints.claim(claimId), refresh);
+  // The agent records its run's stats last, so poll until they arrive.
+  const live =
+    claim !== null && !(claim instanceof Error) && claim.runs.length === 0;
+
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => {
+      setRefresh((n) => n + 1);
+    }, POLL_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [live]);
+
   if (claim instanceof Error) return <p role="alert">{claim.message}</p>;
   if (!claim) return <p>Loading {claimId}</p>;
   return (
@@ -19,11 +40,19 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
       </header>
       <div className="columns">
         <div>
+          <SignOff
+            claim={claim}
+            onSignedOff={() => {
+              setRefresh((n) => n + 1);
+            }}
+          />
           <DecisionPanel claim={claim} />
+          <Steps claimId={claimId} refresh={refresh} />
           <ClaimStory claim={claim} />
         </div>
         <div>
           <PolicyAndHistory claim={claim} />
+          <Runs runs={claim.runs} />
         </div>
       </div>
     </>

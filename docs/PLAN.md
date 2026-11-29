@@ -105,11 +105,11 @@ Build the brand from `docs/BRAND.md`: Instrument Sans, Instrument Serif and JetB
 
 The claim page polls the steps every two seconds while the claim is `in_progress`, and shows them in order. A claim `awaiting_signoff` shows a sign-off panel: choose a handler and sign off, and the claim moves to `decided` and shows as paid. A separate page shows the agent's instructions, read only. The claim page shows each run's implementation, model, time taken, tokens and cost.
 
-- [ ] vitest tests cover the steps list, the sign-off panel, the run stats and the instructions page.
-- [ ] In the browser, steps appear on a claim while `uv run -m agent` works it.
-- [ ] In the browser, a claim waiting for sign-off can be signed off and then shows as paid.
-- [ ] The instructions page shows the text of `backend/instructions.md`, with no way to edit it.
-- [ ] `npm run check:ts` passes.
+- [x] vitest tests cover the steps list, the sign-off panel, the run stats and the instructions page.
+- [x] In the browser, steps appear on a claim while `uv run -m agent` works it.
+- [x] In the browser, a claim waiting for sign-off can be signed off and then shows as paid.
+- [x] The instructions page shows the text of `backend/instructions.md`, with no way to edit it.
+- [x] `npm run check:ts` passes.
 
 ## Phase 7: End-to-end tests and handover
 

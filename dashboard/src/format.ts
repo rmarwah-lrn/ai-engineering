@@ -5,8 +5,18 @@ const dollars = new Intl.NumberFormat("en-US", {
   currency: "USD",
 });
 
+const smallDollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 4,
+});
+
 export function money(amount: number): string {
   return dollars.format(amount);
+}
+
+export function cost(amount: number): string {
+  return smallDollars.format(amount);
 }
 
 export const statusLabels: Record<Status, string> = {

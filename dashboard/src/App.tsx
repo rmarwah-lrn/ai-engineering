@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ClaimPage } from "./ClaimPage";
+import { Instructions } from "./Instructions";
 import { Queue } from "./Queue";
 
 function route(): string {
@@ -19,7 +20,6 @@ export function App() {
     };
   }, []);
 
-  const claimId = /^\/claims\/([\w-]+)$/.exec(path)?.[1];
   return (
     <>
       <nav className="top">
@@ -28,8 +28,17 @@ export function App() {
         </a>
         <span className="tagline">Claims desk</span>
         <a href="#/">Queue</a>
+        <a href="#/instructions">Instructions</a>
       </nav>
-      <main>{claimId ? <ClaimPage claimId={claimId} /> : <Queue />}</main>
+      <main>
+        <Page path={path} />
+      </main>
     </>
   );
+}
+
+function Page({ path }: Readonly<{ path: string }>) {
+  if (path === "/instructions") return <Instructions />;
+  const claimId = /^\/claims\/([\w-]+)$/.exec(path)?.[1];
+  return claimId ? <ClaimPage claimId={claimId} /> : <Queue />;
 }

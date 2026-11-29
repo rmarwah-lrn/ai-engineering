@@ -130,10 +130,19 @@ export const handlers: Handler[] = [
   { handler_id: "HND-02", name: "Marcus Oyelaran", role: "Claims Handler" },
 ];
 
-export function fakeApi(routes: Record<string, unknown>) {
-  return async (input: string) => {
+export type Routes = Record<string, unknown>;
+
+export function fakeApi(
+  routes: Routes,
+  onPost: (path: string, body: unknown) => void = () => undefined,
+) {
+  return async (input: string, init?: RequestInit) => {
     const path = input.replace(/^\/api/, "");
     await Promise.resolve();
+    if (init?.method === "POST") {
+      onPost(path, JSON.parse(init.body as string));
+      return new Response("{}");
+    }
     return path in routes
       ? new Response(JSON.stringify(routes[path]))
       : new Response("{}", { status: 404 });
