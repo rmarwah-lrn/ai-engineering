@@ -46,15 +46,15 @@ Every operation has an `operation_id`, a one-line docstring and no optional inpu
 
 Build the SQLite schema and a seeder that loads `claims.json`, `policies.json`, `customers.json`, `plans.json`, `handlers.json`, `company.json` and `policy_wording.md`. The backend seeds the database on startup if it doesn't exist; `uv run -m backend.seed` rebuilds it. The path comes from `UNDERCOVER_DB`, by default `backend/undercover.db` (already ignored by git). Add the read operations: `list_claims`, `get_claim`, `get_policy`, `get_claim_history`, `get_policy_wording` and `list_handlers`.
 
-- [ ] `uv run -m backend.seed` creates the database with 25 claims, all `waiting`.
-- [ ] `GET /api/claims` returns 25 claims in queue order, CLM-1001 first, each with its id, type, summary, amount claimed and status.
-- [ ] `GET /api/claims/CLM-1001` returns the story, the three items and the four documents.
-- [ ] `GET /api/policies/POL-2001` returns the Premium plan with its $50.00 deductible and its limits.
-- [ ] `GET /api/customers/CUS-3001/history` returns CLM-0412 and no email, phone or address.
-- [ ] `GET /api/claims/CLM-9999` returns 404.
-- [ ] A test checks that nothing from `data/evals/` is in the database.
-- [ ] Every route has an `operation_id` and a one-line docstring, checked by a test over the OpenAPI schema.
-- [ ] `npm run check:python` passes.
+- [x] `uv run -m backend.seed` creates the database with 25 claims, all `waiting`.
+- [x] `GET /api/claims` returns 25 claims in queue order, CLM-1001 first, each with its id, type, summary, amount claimed and status.
+- [x] `GET /api/claims/CLM-1001` returns the story, the three items and the four documents.
+- [x] `GET /api/policies/POL-2001` returns the Premium plan with its $50.00 deductible and its limits.
+- [x] `GET /api/customers/CUS-3001/history` returns CLM-0412 and no email, phone or address.
+- [x] `GET /api/claims/CLM-9999` returns 404.
+- [x] A test checks that nothing from `data/evals/` is in the database.
+- [x] Every route has an `operation_id` and a one-line docstring, checked by a test over the OpenAPI schema.
+- [x] `npm run check:python` passes.
 
 ## Phase 2: Decisions, payments and sign-off
 
