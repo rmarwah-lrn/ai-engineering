@@ -2,19 +2,21 @@
 
 import os
 import time
-from typing import Any
+from typing import Any, Literal
 
+from agents import OpenAIChatCompletionsModel
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from openai import AsyncOpenAI
 from pydantic import SecretStr
 
-from agent import api, langchain_agent
+from agent import api, langchain_agent, openai_agent
 
 load_dotenv(override=True)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
-IMPLEMENTATIONS = ("langchain",)
+IMPLEMENTATIONS = ("langchain", "openai")
 
 
 def model_name() -> str:
@@ -32,14 +34,27 @@ def implementation() -> str:
     return name
 
 
+def reasoning_effort() -> Literal["low"] | None:
+    """Return low reasoning effort for the default model, none for others."""
+    return None if os.getenv("MODEL_NAME") else "low"
+
+
 def model() -> ChatOpenAI:
     """Return the LangChain chat model on OpenRouter."""
     return ChatOpenAI(
         model=model_name(),
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if os.getenv("MODEL_NAME") else "low",
+        reasoning_effort=reasoning_effort(),
     )
+
+
+def openai_model() -> OpenAIChatCompletionsModel:
+    """Return the Agents SDK model on OpenRouter."""
+    client = AsyncOpenAI(
+        base_url=OPENROUTER_BASE_URL, api_key=os.environ["OPENROUTER_API_KEY"]
+    )
+    return OpenAIChatCompletionsModel(model=model_name(), openai_client=client)
 
 
 def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
@@ -52,9 +67,14 @@ def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
     def on_step(text: str) -> None:
         api.record_step(claim_id, text)
 
-    outcome = langchain_agent.run(
-        claim_id, thread_id, instructions, llm or model(), on_step
-    )
+    if impl == "openai":
+        outcome = openai_agent.run(
+            claim_id, instructions, llm or openai_model(), reasoning_effort(), on_step
+        )
+    else:
+        outcome = langchain_agent.run(
+            claim_id, thread_id, instructions, llm or model(), on_step
+        )
     on_step(f"Finished: {outcome.reply}")
     api.record_run(
         claim_id,

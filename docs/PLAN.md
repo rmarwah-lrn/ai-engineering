@@ -86,10 +86,10 @@ Replace the hello-world agent. `agent/api.py` holds the framework-free part: the
 
 Add `openai-agents` with `uv add`. `agent/openai_agent.py` runs the same tools from `agent/api.py` as an OpenAI Agents SDK `Agent`, on OpenRouter through an OpenAI-compatible client, with the model from `MODEL_NAME`. Run hooks post each tool call and the final reply to `record_step`, and the token usage feeds the same run stats. The SDK's tracing to OpenAI is turned off, since the key is OpenRouter's. `AGENT_IMPL=openai` selects it. Add it to `docs/TECH_STACK.md` as the comparison implementation.
 
-- [ ] The Phase 3 stub-model tests run against both implementations and pass: waiting to decided with steps, the blocked $1,250.00 payment, and the recorded run.
-- [ ] `AGENT_IMPL=openai uv run -m agent CLM-1002` against the running backend and the real model decides the claim, and `GET /api/claims/CLM-1002` shows a run with the implementation `openai`.
-- [ ] An unknown `AGENT_IMPL` stops with a message naming the two choices.
-- [ ] `npm run check:python` passes.
+- [x] The Phase 3 stub-model tests run against both implementations and pass: waiting to decided with steps, the blocked $1,250.00 payment, and the recorded run.
+- [x] `AGENT_IMPL=openai uv run -m agent CLM-1002` against the running backend and the real model decides the claim, and `GET /api/claims/CLM-1002` shows a run with the implementation `openai`.
+- [x] An unknown `AGENT_IMPL` stops with a message naming the two choices.
+- [x] `npm run check:python` passes.
 
 ## Phase 5: Dashboard, the queue and a claim
 

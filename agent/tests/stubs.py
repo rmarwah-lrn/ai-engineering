@@ -1,0 +1,123 @@
+"""Stub models for both implementations, scripted from the same turns."""
+
+import json
+from typing import Any
+
+from agents.items import ModelResponse
+from agents.models.interface import Model
+from agents.usage import Usage
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+from openai.types.responses import (
+    ResponseFunctionToolCall,
+    ResponseOutputMessage,
+    ResponseOutputText,
+)
+
+USAGE = {"input_tokens": 100, "output_tokens": 10}
+
+
+def turns(payout: float) -> list[dict[str, Any]]:
+    """The turns of a model that decides CLM-1001 as an approval of the payout."""
+    decision = {
+        "claim_id": "CLM-1001",
+        "decision": "approve",
+        "payout": payout,
+        "reasons": "A covered delay.",
+        "policy_section": "Section 3, Trip Delay",
+    }
+    return [
+        {"calls": [("get_claim", {"claim_id": "CLM-1001"})], "cost": 0.001},
+        {
+            "calls": [
+                ("get_policy", {"policy_id": "POL-2001"}),
+                ("get_claim_history", {"customer_id": "CUS-3001"}),
+                ("get_policy_wording", {}),
+            ],
+            "cost": 0.001,
+        },
+        {"calls": [("record_decision", decision)], "cost": 0.001},
+        {
+            "calls": [("pay_claim", {"claim_id": "CLM-1001", "amount": payout})],
+            "cost": 0.001,
+        },
+        {"text": f"Approved, ${payout:,.2f}.", "cost": 0.002},
+    ]
+
+
+class LangChainStub(GenericFakeChatModel):
+    """A LangChain chat model that gives scripted replies."""
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+
+def langchain_stub(script: list[dict[str, Any]]) -> LangChainStub:
+    return LangChainStub(
+        messages=iter(
+            AIMessage(
+                content=turn.get("text", ""),
+                tool_calls=[
+                    {"name": name, "args": args, "id": f"call-{i}"}
+                    for i, (name, args) in enumerate(turn.get("calls", []))
+                ],
+                usage_metadata={**USAGE, "total_tokens": 110},
+                response_metadata={"token_usage": {"cost": turn["cost"]}},
+            )
+            for turn in script
+        )
+    )
+
+
+class OpenAIStub(Model):
+    """An Agents SDK model that gives scripted responses."""
+
+    def __init__(self, script: list[dict[str, Any]]) -> None:
+        self.responses = iter(self.response(i, t) for i, t in enumerate(script))
+
+    @staticmethod
+    def response(n: int, turn: dict[str, Any]) -> ModelResponse:
+        output: list[Any] = [
+            ResponseFunctionToolCall(
+                type="function_call",
+                call_id=f"call-{n}-{i}",
+                name=name,
+                arguments=json.dumps(args),
+            )
+            for i, (name, args) in enumerate(turn.get("calls", []))
+        ]
+        if "text" in turn:
+            output.append(
+                ResponseOutputMessage(
+                    id=f"msg-{n}",
+                    type="message",
+                    role="assistant",
+                    status="completed",
+                    content=[
+                        ResponseOutputText(
+                            type="output_text", text=turn["text"], annotations=[]
+                        )
+                    ],
+                )
+            )
+        return ModelResponse(
+            output=output,
+            usage=Usage(
+                requests=1, input_tokens=100, output_tokens=10, total_tokens=110
+            ),
+            response_id=None,
+            raw_usage={"cost": turn["cost"]},
+        )
+
+    async def get_response(self, *args, **kwargs) -> ModelResponse:
+        return next(self.responses)
+
+    def stream_response(self, *args, **kwargs):
+        raise NotImplementedError
+
+
+def stub(implementation: str, payout: float) -> Any:
+    script = turns(payout)
+    return (
+        langchain_stub(script) if implementation == "langchain" else OpenAIStub(script)
+    )

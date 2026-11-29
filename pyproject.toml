@@ -21,6 +21,7 @@ dependencies = [
     "nbformat>=5.11.1",
     "ollama>=0.6.2",
     "openai>=3.19.2",
+    "openai-agents>=0.26.0",
     "openrouter>=1.2.1",
     "pandas>=3.0.6",
     "plotly>=7.1.0",
