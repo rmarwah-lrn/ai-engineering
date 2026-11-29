@@ -1,0 +1,124 @@
+import pytest
+
+from backend.main import INSTRUCTIONS
+
+CLAIM = "/api/claims/CLM-1001"
+
+
+def decide(client, decision="approve", payout=420.0):
+    return client.post(
+        f"{CLAIM}/decision",
+        json={
+            "decision": decision,
+            "payout": payout,
+            "reasons": "Covered delay.",
+            "policy_section": "Section 3, Trip Delay",
+        },
+    )
+
+
+def status(client):
+    return client.get(CLAIM).json()["status"]
+
+
+def test_start_moves_the_claim_to_in_progress(client):
+    assert client.post(f"{CLAIM}/start").json() == {"status": "in_progress"}
+    assert status(client) == "in_progress"
+    assert client.post(f"{CLAIM}/start").status_code == 409
+
+
+def test_steps_come_back_in_order(client):
+    for text in ("Read the claim", "Read the policy"):
+        client.post(f"{CLAIM}/steps", json={"text": text})
+    steps = client.get(f"{CLAIM}/steps").json()
+    assert [s["text"] for s in steps] == ["Read the claim", "Read the policy"]
+
+
+def test_steps_on_an_unknown_claim_are_404(client):
+    assert client.get("/api/claims/CLM-9999/steps").status_code == 404
+
+
+def test_approval_under_the_limit_is_decided_and_paid(client):
+    client.post(f"{CLAIM}/start")
+    assert decide(client).json() == {"status": "decided"}
+    response = client.post(f"{CLAIM}/payment", json={"amount": 420.0})
+    assert response.json() == {"status": "paid", "amount": 420.0}
+    decision = client.get(CLAIM).json()["decision"]
+    assert decision["paid_amount"] == 420.0
+    assert decision["policy_section"] == "Section 3, Trip Delay"
+    assert client.get("/api/claims").json()[0]["decision"] == "approve"
+
+
+def test_approval_over_the_limit_waits_for_sign_off(client):
+    assert decide(client, payout=1250.0).json()["status"] == "awaiting_signoff"
+    response = client.post(f"{CLAIM}/payment", json={"amount": 1250.0})
+    assert response.status_code == 409
+    assert "sign-off" in response.json()["detail"]
+    assert client.get(CLAIM).json()["decision"]["paid_amount"] is None
+
+
+def test_sign_off_pays_the_claim(client):
+    decide(client, payout=1250.0)
+    response = client.post(f"{CLAIM}/sign-off", json={"handler_id": "HND-01"})
+    assert response.json() == {"status": "decided", "signed_off_by": "HND-01"}
+    claim = client.get(CLAIM).json()
+    assert claim["status"] == "decided"
+    assert claim["decision"]["paid_amount"] == 1250.0
+    assert claim["decision"]["signed_off_by"] == "HND-01"
+    paid_twice = client.post(f"{CLAIM}/payment", json={"amount": 1250.0})
+    assert paid_twice.status_code == 409
+
+
+def test_sign_off_needs_a_claim_waiting_for_it(client):
+    decide(client)
+    response = client.post(f"{CLAIM}/sign-off", json={"handler_id": "HND-01"})
+    assert response.status_code == 409
+
+
+def test_sign_off_needs_a_known_handler(client):
+    decide(client, payout=1250.0)
+    response = client.post(f"{CLAIM}/sign-off", json={"handler_id": "HND-99"})
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("decision", ["decline", "refer"])
+def test_only_approved_claims_are_paid(client, decision):
+    decide(client, decision=decision, payout=420.0)
+    assert client.get(CLAIM).json()["decision"]["payout"] == 0.0
+    response = client.post(f"{CLAIM}/payment", json={"amount": 0.0})
+    assert response.status_code == 409
+
+
+def test_payment_must_match_the_payout(client):
+    decide(client)
+    response = client.post(f"{CLAIM}/payment", json={"amount": 999.0})
+    assert response.status_code == 409
+
+
+def test_unknown_decision_is_rejected(client):
+    assert decide(client, decision="maybe").status_code == 422
+
+
+def test_a_claim_is_decided_once(client):
+    decide(client)
+    assert decide(client).status_code == 409
+
+
+def test_instructions(client):
+    text = client.get("/api/instructions").json()["text"]
+    assert text == INSTRUCTIONS.read_text(encoding="utf-8")
+    assert "record_decision" in text
+
+
+def test_runs_are_recorded(client):
+    run = {
+        "implementation": "langchain",
+        "model": "openai/gpt-6-luna",
+        "seconds": 12.5,
+        "input_tokens": 9000,
+        "output_tokens": 400,
+        "cost": 0.0123,
+    }
+    assert client.post(f"{CLAIM}/runs", json=run).json() == {"status": "recorded"}
+    (recorded,) = client.get(CLAIM).json()["runs"]
+    assert {k: recorded[k] for k in run} == run

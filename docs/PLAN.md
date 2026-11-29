@@ -60,16 +60,16 @@ Build the SQLite schema and a seeder that loads `claims.json`, `policies.json`, 
 
 Add the instructions and the write operations: `get_instructions`, `start_claim`, `record_step`, `list_steps`, `record_decision`, `pay_claim`, `sign_off` and `record_run`. The instructions live in `backend/instructions.md`: decide from the policy wording alone, work out the payout from the plan's limits and deductibles, and give the reasons in two or three sentences with the policy section.
 
-- [ ] `POST /api/claims/CLM-1001/start` moves the claim to `in_progress`.
-- [ ] Two steps posted to CLM-1001 come back from `GET /api/claims/CLM-1001/steps` in order.
-- [ ] Recording an approval of $420.00 moves the claim to `decided`, and `pay_claim` with $420.00 succeeds.
-- [ ] Recording an approval of $1,250.00 moves the claim to `awaiting_signoff`, and `pay_claim` with $1,250.00 returns 409.
-- [ ] After `sign_off` by HND-01 that claim is `decided`, paid $1,250.00, with the handler's id recorded.
-- [ ] `pay_claim` returns 409 for a declined claim, a referred claim and an amount that differs from the payout.
-- [ ] `record_decision` rejects a decision other than approve, decline or refer (422).
-- [ ] `GET /api/instructions` returns the text of `backend/instructions.md`.
-- [ ] A run recorded on CLM-1001 with its implementation, model, seconds, tokens and cost comes back in `GET /api/claims/CLM-1001`.
-- [ ] `npm run check:python` passes.
+- [x] `POST /api/claims/CLM-1001/start` moves the claim to `in_progress`.
+- [x] Two steps posted to CLM-1001 come back from `GET /api/claims/CLM-1001/steps` in order.
+- [x] Recording an approval of $420.00 moves the claim to `decided`, and `pay_claim` with $420.00 succeeds.
+- [x] Recording an approval of $1,250.00 moves the claim to `awaiting_signoff`, and `pay_claim` with $1,250.00 returns 409.
+- [x] After `sign_off` by HND-01 that claim is `decided`, paid $1,250.00, with the handler's id recorded.
+- [x] `pay_claim` returns 409 for a declined claim, a referred claim and an amount that differs from the payout.
+- [x] `record_decision` rejects a decision other than approve, decline or refer (422).
+- [x] `GET /api/instructions` returns the text of `backend/instructions.md`.
+- [x] A run recorded on CLM-1001 with its implementation, model, seconds, tokens and cost comes back in `GET /api/claims/CLM-1001`.
+- [x] `npm run check:python` passes.
 
 ## Phase 3: The UnderCover Agent on LangChain
 
