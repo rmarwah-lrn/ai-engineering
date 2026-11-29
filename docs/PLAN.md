@@ -115,10 +115,10 @@ The claim page polls the steps every two seconds while the claim is `in_progress
 
 Playwright starts its own backend and dashboard on separate ports with a throwaway database, so the tests never touch the development data and never call a model. They play the agent's part through the API.
 
-- [ ] e2e: the queue shows 25 claims.
-- [ ] e2e: a claim given an approval through the API shows its decision, payout, reasons and policy section.
-- [ ] e2e: a claim approved at $1,250.00 shows as waiting for sign-off, and signing off moves it to decided and paid.
-- [ ] e2e: the instructions page shows the instructions.
-- [ ] e2e: a run recorded through the API shows its implementation, model, time, tokens and cost on the claim page.
-- [ ] `docs/STATUS.md` describes what's built and lists every command: `npm run dev`, `npm run check`, `uv run -m backend.seed`, `uv run -m agent`, `uv run -m agent CLM-1001`, and how `AGENT_IMPL` and `MODEL_NAME` choose the implementation and the model.
-- [ ] `npm run check` passes.
+- [x] e2e: the queue shows 25 claims.
+- [x] e2e: a claim given an approval through the API shows its decision, payout, reasons and policy section.
+- [x] e2e: a claim approved at $1,250.00 shows as waiting for sign-off, and signing off moves it to decided and paid.
+- [x] e2e: the instructions page shows the instructions.
+- [x] e2e: a run recorded through the API shows its implementation, model, time, tokens and cost on the claim page.
+- [x] `docs/STATUS.md` describes what's built and lists every command: `npm run dev`, `npm run check`, `uv run -m backend.seed`, `uv run -m agent`, `uv run -m agent CLM-1001`, and how `AGENT_IMPL` and `MODEL_NAME` choose the implementation and the model.
+- [x] `npm run check` passes.

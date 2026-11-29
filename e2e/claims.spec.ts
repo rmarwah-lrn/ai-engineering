@@ -1,0 +1,101 @@
+import { type APIRequestContext, expect, test } from "@playwright/test";
+import { BACKEND_URL } from "../playwright.config";
+
+// The tests play the agent's part through the API, so they never call a model.
+async function decide(
+  request: APIRequestContext,
+  claimId: string,
+  payout: number,
+) {
+  const response = await request.post(
+    `${BACKEND_URL}/api/claims/${claimId}/decision`,
+    {
+      data: {
+        decision: "approve",
+        payout,
+        reasons: "The delay is covered and the receipts support the costs.",
+        policy_section: "Section 3, Trip Delay",
+      },
+    },
+  );
+  expect(response.ok()).toBe(true);
+}
+
+test("the queue shows every claim", async ({ page }) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Claims queue" }),
+  ).toBeVisible();
+  await expect(page.getByRole("row")).toHaveCount(26);
+});
+
+test("a decided claim shows its decision and reasons", async ({
+  page,
+  request,
+}) => {
+  await decide(request, "CLM-1001", 420);
+  await page.goto("/#/claims/CLM-1001");
+  await expect(page.getByText("Decided", { exact: true })).toBeVisible();
+  await expect(page.locator(".decision")).toHaveText("Approve $420.00");
+  await expect(
+    page.getByText("The delay is covered and the receipts support the costs."),
+  ).toBeVisible();
+  await expect(page.getByText("Section 3, Trip Delay")).toBeVisible();
+});
+
+test("a payout over $1,000 waits for sign-off, then is paid", async ({
+  page,
+  request,
+}) => {
+  await decide(request, "CLM-1002", 1250);
+  const payment = await request.post(
+    `${BACKEND_URL}/api/claims/CLM-1002/payment`,
+    { data: { amount: 1250 } },
+  );
+  expect(payment.status()).toBe(409);
+
+  await page.goto("/#/claims/CLM-1002");
+  await expect(page.getByText("Waiting for sign-off")).toBeVisible();
+  await page.getByLabel("Handler").selectOption("HND-02");
+  await page
+    .getByRole("button", { name: "Sign off and pay $1,250.00" })
+    .click();
+  await expect(page.getByText("Decided", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Paid $1,250.00 after sign-off by HND-02"),
+  ).toBeVisible();
+});
+
+test("a run's stats show on the claim", async ({ page, request }) => {
+  const response = await request.post(
+    `${BACKEND_URL}/api/claims/CLM-1003/runs`,
+    {
+      data: {
+        implementation: "openai",
+        model: "openrouter/free",
+        seconds: 7.25,
+        input_tokens: 12870,
+        output_tokens: 466,
+        cost: 0.00085,
+      },
+    },
+  );
+  expect(response.ok()).toBe(true);
+  await page.goto("/#/claims/CLM-1003");
+  const run = page.getByRole("row", { name: /openrouter\/free/ });
+  await expect(run).toContainText("openai");
+  await expect(run).toContainText("7.3s");
+  await expect(run).toContainText("12,870 / 466");
+  await expect(run).toContainText("$0.0009");
+});
+
+test("the instructions page shows the agent's instructions", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Instructions" }).click();
+  await expect(
+    page.getByText("You are the UnderCover Agent.", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+});
