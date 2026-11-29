@@ -1,0 +1,141 @@
+import type { Claim, Handler, History, Policy, QueueEntry, Step } from "./api";
+
+export const queue: QueueEntry[] = [
+  {
+    claim_id: "CLM-1001",
+    claim_type: "trip_delay",
+    summary: "Flight home canceled",
+    submitted_on: "2026-06-24",
+    amount_claimed: 420,
+    status: "decided",
+    decision: "approve",
+    payout: 420,
+  },
+  {
+    claim_id: "CLM-1002",
+    claim_type: "baggage",
+    summary: "Bag lost on the way out",
+    submitted_on: "2026-06-25",
+    amount_claimed: 1250,
+    status: "awaiting_signoff",
+    decision: "approve",
+    payout: 1250,
+  },
+  {
+    claim_id: "CLM-1003",
+    claim_type: "emergency_medical",
+    summary: "Clinic visit",
+    submitted_on: "2026-06-26",
+    amount_claimed: 300,
+    status: "waiting",
+    decision: null,
+    payout: null,
+  },
+  {
+    claim_id: "CLM-1004",
+    claim_type: "passport",
+    summary: "Passport stolen",
+    submitted_on: "2026-06-27",
+    amount_claimed: 200,
+    status: "in_progress",
+    decision: null,
+    payout: null,
+  },
+];
+
+export const claim: Claim = {
+  claim_id: "CLM-1001",
+  policy_id: "POL-2001",
+  customer_id: "CUS-3001",
+  claim_type: "trip_delay",
+  submitted_on: "2026-06-24",
+  incident_date: "2026-06-18",
+  incident_location: "Rome, Italy",
+  summary: "Flight home canceled",
+  story: "My flight home from Rome was canceled.",
+  items: [
+    { description: "Airport hotel", category: "accommodation", amount: 245 },
+  ],
+  amount_claimed: 420,
+  documents: [
+    { name: "Hotel receipt", type: "receipt", content: "Total paid: $245.00." },
+  ],
+  status: "decided",
+  decision: {
+    decision: "approve",
+    payout: 1250,
+    reasons: "A covered delay beyond the waiting period.",
+    policy_section: "Section 3, Trip Delay",
+    signed_off_by: "HND-01",
+    paid_amount: 1250,
+  },
+  runs: [
+    {
+      run_id: 1,
+      implementation: "openai",
+      model: "openai/gpt-6-luna",
+      seconds: 9.56,
+      input_tokens: 14443,
+      output_tokens: 479,
+      cost: 0.000864,
+      created_at: "2026-11-29 03:06:10",
+    },
+  ],
+};
+
+export const policy: Policy = {
+  policy_id: "POL-2001",
+  plan: "premium",
+  add_ons: ["electronics_plus"],
+  purchased_on: "2026-04-22",
+  trip: {
+    destination: "Rome, Italy",
+    departs_on: "2026-06-10",
+    returns_on: "2026-06-18",
+    trip_cost: 3100,
+  },
+  travelers: ["Maya Patel"],
+  plan_details: { name: "UnderCover Premium", deductible: 50 },
+  add_on_details: [
+    { add_on: "electronics_plus", name: "Electronics Plus", effect: "More." },
+  ],
+};
+
+export const history: History = {
+  customer_id: "CUS-3001",
+  customer_since: "2023-04-11",
+  previous_claims: [
+    {
+      claim_id: "CLM-0412",
+      filed_on: "2024-08-19",
+      claim_type: "baggage_delay",
+      summary: "Checked bag arrived 30 hours late",
+      outcome: "approved",
+      amount_paid: 140,
+    },
+  ],
+};
+
+export const steps: Step[] = [
+  { step_id: 1, text: "get_claim(CLM-1001) -> {...}", created_at: "" },
+  { step_id: 2, text: "Finished: Approved.", created_at: "" },
+];
+
+export const handlers: Handler[] = [
+  {
+    handler_id: "HND-01",
+    name: "Dana Whitfield",
+    role: "Senior Claims Handler",
+  },
+  { handler_id: "HND-02", name: "Marcus Oyelaran", role: "Claims Handler" },
+];
+
+export function fakeApi(routes: Record<string, unknown>) {
+  return async (input: string) => {
+    const path = input.replace(/^\/api/, "");
+    await Promise.resolve();
+    return path in routes
+      ? new Response(JSON.stringify(routes[path]))
+      : new Response("{}", { status: 404 });
+  };
+}

@@ -95,11 +95,11 @@ Add `openai-agents` with `uv add`. `agent/openai_agent.py` runs the same tools f
 
 Build the brand from `docs/BRAND.md`: Instrument Sans, Instrument Serif and JetBrains Mono from Google Fonts, the colors, light and dark modes, rounded panels with no outline. The queue page lists every claim with its status shown in color: waiting in Coral, in progress in Marigold, waiting for sign-off in Cerulean, decided in Sea Green. Selecting a claim opens it in full: the story, the items, the documents, the policy and plan, the claim history, and the agent's decision with its payout, reasons and policy section.
 
-- [ ] vitest tests cover the queue, the status labels, a claim with a decision and a claim without one.
-- [ ] Money shows as US dollars, such as $1,250.00.
-- [ ] In the browser, with the Playwright MCP server, the queue shows 25 claims and CLM-1001 opens in full.
-- [ ] The page looks right in both light and dark mode.
-- [ ] `npm run check:ts` passes.
+- [x] vitest tests cover the queue, the status labels, a claim with a decision and a claim without one.
+- [x] Money shows as US dollars, such as $1,250.00.
+- [x] In the browser, with the Playwright MCP server, the queue shows 25 claims and CLM-1001 opens in full.
+- [x] The page looks right in both light and dark mode.
+- [x] `npm run check:ts` passes.
 
 ## Phase 6: Dashboard, live steps, sign-off and instructions
 
