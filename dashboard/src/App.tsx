@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ClaimPage } from "./ClaimPage";
 import { Instructions } from "./Instructions";
 import { Queue } from "./Queue";
+import { Summary } from "./Summary";
 
 function route(): string {
   return window.location.hash.replace(/^#/, "") || "/";
@@ -40,5 +41,11 @@ export function App() {
 function Page({ path }: Readonly<{ path: string }>) {
   if (path === "/instructions") return <Instructions />;
   const claimId = /^\/claims\/([\w-]+)$/.exec(path)?.[1];
-  return claimId ? <ClaimPage claimId={claimId} /> : <Queue />;
+  if (claimId) return <ClaimPage claimId={claimId} />;
+  return (
+    <>
+      <Summary />
+      <Queue />
+    </>
+  );
 }

@@ -93,6 +93,23 @@ export interface Step {
   created_at: string;
 }
 
+export interface RunTotals {
+  implementation: string;
+  runs: number;
+  seconds: number;
+  average_seconds: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost: number;
+}
+
+export interface Summary {
+  statuses: Record<Status, number>;
+  decisions: Record<DecisionKind, number>;
+  money: { approved: number; paid: number; awaiting_signoff: number };
+  runs: RunTotals[];
+}
+
 export interface Handler {
   handler_id: string;
   name: string;
@@ -110,6 +127,7 @@ function endpoint<T>(path: string): Endpoint<T> {
 
 export const endpoints = {
   queue: endpoint<QueueEntry[]>("/claims"),
+  summary: endpoint<Summary>("/summary"),
   claim: (id: string) => endpoint<Claim>(`/claims/${id}`),
   steps: (id: string) => endpoint<Step[]>(`/claims/${id}/steps`),
   policy: (id: string) => endpoint<Policy>(`/policies/${id}`),

@@ -202,3 +202,78 @@ def test_startup_upgrades_an_older_database(tmp_path, monkeypatch):
     assert step["text"] == "old"
     assert step["kind"] == "note"
     assert step["seconds"] == 0
+
+
+def test_summary_of_a_fresh_queue(client):
+    summary = client.get("/api/summary").json()
+    assert summary == {
+        "statuses": {
+            "waiting": 25,
+            "in_progress": 0,
+            "awaiting_signoff": 0,
+            "decided": 0,
+        },
+        "decisions": {"approve": 0, "decline": 0, "refer": 0},
+        "money": {"approved": 0, "paid": 0, "awaiting_signoff": 0},
+        "runs": [],
+    }
+
+
+def test_summary_after_decisions_payments_and_runs(client):
+    decide(client)
+    client.post(f"{CLAIM}/payment", json={"amount": 420.0})
+    client.post(
+        "/api/claims/CLM-1002/decision",
+        json={
+            "decision": "approve",
+            "payout": 1250.0,
+            "reasons": "r",
+            "policy_section": "s",
+        },
+    )
+    client.post(
+        "/api/claims/CLM-1003/decision",
+        json={
+            "decision": "decline",
+            "payout": 0,
+            "reasons": "r",
+            "policy_section": "s",
+        },
+    )
+    run = {"model": "m", "input_tokens": 100, "output_tokens": 10, "cost": 0.001}
+    client.post(
+        f"{CLAIM}/runs", json={**run, "implementation": "langchain", "seconds": 4}
+    )
+    client.post(
+        "/api/claims/CLM-1002/runs",
+        json={**run, "implementation": "langchain", "seconds": 6},
+    )
+    client.post(
+        "/api/claims/CLM-1003/runs",
+        json={**run, "implementation": "openai", "seconds": 3},
+    )
+    summary = client.get("/api/summary").json()
+    assert summary["statuses"] == {
+        "waiting": 22,
+        "in_progress": 0,
+        "awaiting_signoff": 1,
+        "decided": 2,
+    }
+    assert summary["decisions"] == {"approve": 2, "decline": 1, "refer": 0}
+    assert summary["money"] == {
+        "approved": 1670.0,
+        "paid": 420.0,
+        "awaiting_signoff": 1250.0,
+    }
+    langchain, openai = summary["runs"]
+    assert langchain == {
+        "implementation": "langchain",
+        "runs": 2,
+        "seconds": 10.0,
+        "average_seconds": 5.0,
+        "input_tokens": 200,
+        "output_tokens": 20,
+        "cost": pytest.approx(0.002),
+    }
+    assert openai["implementation"] == "openai"
+    assert openai["runs"] == 1

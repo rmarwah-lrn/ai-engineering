@@ -149,10 +149,10 @@ Added at the student's request, for observability inside a run. Every step gets 
 
 A summary at the top of the queue page, from a new `get_queue_summary` operation (`GET /api/summary`): the claims in each status, the decisions (approve, decline, refer), the total approved, paid and waiting for sign-off, and the agent's runs for each implementation: runs, total and average time, tokens and cost.
 
-- [ ] `GET /api/summary` on a fresh database shows 25 waiting claims and no runs; after a decision, a payment and a run it shows them.
-- [ ] vitest covers the summary panel.
-- [ ] In the browser, the summary on the development data matches the queue below it.
-- [ ] `npm run check` passes.
+- [x] `GET /api/summary` on a fresh database shows 25 waiting claims and no runs; after a decision, a payment and a run it shows them.
+- [x] vitest covers the summary panel.
+- [x] In the browser, the summary on the development data matches the queue below it.
+- [x] `npm run check` passes.
 
 ## Phase 11: Head-to-head comparison of the two implementations
 

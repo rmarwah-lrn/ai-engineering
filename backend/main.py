@@ -95,6 +95,42 @@ def list_claims(conn: Db) -> list[dict[str, Any]]:
     return [queue_entry(row) for row in rows]
 
 
+@app.get("/api/summary", operation_id="get_queue_summary")
+def get_queue_summary(conn: Db) -> dict[str, Any]:
+    """Summarize the queue: statuses, decisions, money and the agent's runs."""
+    statuses = dict.fromkeys(
+        ("waiting", "in_progress", "awaiting_signoff", "decided"), 0
+    )
+    for row in conn.execute("SELECT status, COUNT(*) AS n FROM claims GROUP BY status"):
+        statuses[row["status"]] = row["n"]
+    decisions = dict.fromkeys(("approve", "decline", "refer"), 0)
+    for row in conn.execute(
+        "SELECT decision, COUNT(*) AS n FROM decisions GROUP BY decision"
+    ):
+        decisions[row["decision"]] = row["n"]
+    money = conn.execute(
+        """SELECT
+             COALESCE(SUM(CASE WHEN d.decision = 'approve' THEN d.payout END), 0)
+               AS approved,
+             COALESCE(SUM(d.paid_amount), 0) AS paid,
+             COALESCE(SUM(CASE WHEN c.status = 'awaiting_signoff'
+                          THEN d.payout END), 0) AS awaiting_signoff
+           FROM decisions d JOIN claims c USING (claim_id)"""
+    ).fetchone()
+    runs = conn.execute(
+        """SELECT implementation, COUNT(*) AS runs, SUM(seconds) AS seconds,
+                  AVG(seconds) AS average_seconds, SUM(input_tokens) AS input_tokens,
+                  SUM(output_tokens) AS output_tokens, SUM(cost) AS cost
+           FROM runs GROUP BY implementation ORDER BY implementation"""
+    ).fetchall()
+    return {
+        "statuses": statuses,
+        "decisions": decisions,
+        "money": dict(money),
+        "runs": [dict(row) for row in runs],
+    }
+
+
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     """Get one claim in full, with its status, decision and runs."""
