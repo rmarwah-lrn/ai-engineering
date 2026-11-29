@@ -101,8 +101,11 @@ def seed() -> None:
 
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
-    """Open the database, commit on success and close it."""
-    with closing(sqlite3.connect(path())) as db:
+    """Open the database, commit on success and close it.
+
+    FastAPI may open a request's connection in one thread and use it in another.
+    """
+    with closing(sqlite3.connect(path(), check_same_thread=False)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         with db:

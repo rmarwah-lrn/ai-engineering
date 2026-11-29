@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from backend.main import INSTRUCTIONS
@@ -122,3 +124,15 @@ def test_runs_are_recorded(client):
     assert client.post(f"{CLAIM}/runs", json=run).json() == {"status": "recorded"}
     (recorded,) = client.get(CLAIM).json()["runs"]
     assert {k: recorded[k] for k in run} == run
+
+
+def test_concurrent_reads_and_writes(client):
+    def read_and_write(i):
+        wording = client.get("/api/policy-wording").status_code
+        step = client.post(f"{CLAIM}/steps", json={"text": f"step {i}"}).status_code
+        return wording, step
+
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(read_and_write, range(40)))
+    assert set(results) == {(200, 200)}
+    assert len(client.get(f"{CLAIM}/steps").json()) == 40

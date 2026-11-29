@@ -1,56 +1,70 @@
-"""The UnderCover Agent."""
+"""The UnderCover Agent: works one claim through the backend's API."""
 
 import os
+import time
+from typing import Any
 
-import httpx
 from dotenv import load_dotenv
-from langchain.agents import create_agent
-from langchain_core.language_models import BaseChatModel
-from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
+from agent import api, langchain_agent
+
 load_dotenv(override=True)
 
-BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
-SYSTEM_PROMPT = """You are the UnderCover Agent.
-Check that the backend is running, then say hello."""
+IMPLEMENTATIONS = ("langchain",)
 
 
-def backend() -> httpx.Client:
-    """Return a client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=10)
+def model_name() -> str:
+    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
+    return os.getenv("MODEL_NAME") or DEFAULT_MODEL
 
 
-@tool
-def check_backend() -> str:
-    """Check whether the UnderCover backend is running."""
-    with backend() as client:
-        response = client.get("/api/health")
-    response.raise_for_status()
-    return response.json()["status"]
+def implementation() -> str:
+    """Return the implementation named in AGENT_IMPL, langchain by default."""
+    name = os.getenv("AGENT_IMPL") or "langchain"
+    if name not in IMPLEMENTATIONS:
+        raise SystemExit(
+            f"AGENT_IMPL must be one of: {', '.join(IMPLEMENTATIONS)} (got {name})"
+        )
+    return name
 
 
 def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
-    name = os.getenv("MODEL_NAME")
+    """Return the LangChain chat model on OpenRouter."""
     return ChatOpenAI(
-        model=name or DEFAULT_MODEL,
+        model=model_name(),
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if name else "low",
+        reasoning_effort=None if os.getenv("MODEL_NAME") else "low",
     )
 
 
-def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
-    """Run the agent on one claim and return its final reply."""
-    agent = create_agent(
-        llm or model(), tools=[check_backend], system_prompt=SYSTEM_PROMPT
+def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
+    """Run the agent on one claim, record its steps and stats, return its reply."""
+    impl = implementation()
+    instructions = api.get_instructions()
+    api.start_claim(claim_id)
+    started = time.perf_counter()
+
+    def on_step(text: str) -> None:
+        api.record_step(claim_id, text)
+
+    outcome = langchain_agent.run(
+        claim_id, thread_id, instructions, llm or model(), on_step
     )
-    result = agent.invoke(
-        {"messages": [{"role": "user", "content": f"Claim {claim_id}"}]},
-        config={"configurable": {"thread_id": thread_id}},
+    on_step(f"Finished: {outcome.reply}")
+    api.record_run(
+        claim_id,
+        {
+            "implementation": impl,
+            "model": model_name(),
+            "seconds": round(time.perf_counter() - started, 2),
+            "input_tokens": outcome.input_tokens,
+            "output_tokens": outcome.output_tokens,
+            "cost": outcome.cost,
+        },
     )
-    return result["messages"][-1].text
+    return outcome.reply

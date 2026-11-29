@@ -75,12 +75,12 @@ Add the instructions and the write operations: `get_instructions`, `start_claim`
 
 Replace the hello-world agent. `agent/api.py` holds the framework-free part: the tools as plain functions over `get_claim`, `get_policy`, `get_claim_history`, `get_policy_wording`, `record_decision` and `pay_claim`, fetching the instructions, and recording steps and runs. `agent/langchain_agent.py` wraps those tools for `create_agent`. `run(claim_id, thread_id)` in `agent/main.py` fetches the instructions from the backend, calls `start_claim`, and runs the implementation named in `AGENT_IMPL`, with a callback that posts each tool call and the final reply to `record_step`. When the claim is done, `run` adds up the tokens and cost from every model response, times the whole run, and calls `record_run`. `agent/__main__.py` adds the command line: `uv run -m agent` works every waiting claim in queue order, and `uv run -m agent CLM-1001` works one. Both print each claim's decision, time and cost, and the totals.
 
-- [ ] Unit tests with a stub model, against the real backend app through `TestClient`, walk a claim from `waiting` to `decided` with its steps recorded.
-- [ ] A stub-model test where the agent approves $1,250.00 and then calls `pay_claim` leaves the claim `awaiting_signoff` and unpaid.
-- [ ] A test checks that the agent's tools only call `/api/` routes.
-- [ ] A stub-model test with scripted token usage records a run with the summed tokens and cost and the model's name.
-- [ ] `uv run -m agent CLM-1001` against the running backend and the real model decides the claim, with a decision, a payout, reasons and a policy section shown by `GET /api/claims/CLM-1001`, and prints its time and a cost above $0.00.
-- [ ] `npm run check:python` passes.
+- [x] Unit tests with a stub model, against the real backend app through `TestClient`, walk a claim from `waiting` to `decided` with its steps recorded.
+- [x] A stub-model test where the agent approves $1,250.00 and then calls `pay_claim` leaves the claim `awaiting_signoff` and unpaid.
+- [x] A test checks that the agent's tools only call `/api/` routes.
+- [x] A stub-model test with scripted token usage records a run with the summed tokens and cost and the model's name.
+- [x] `uv run -m agent CLM-1001` against the running backend and the real model decides the claim, with a decision, a payout, reasons and a policy section shown by `GET /api/claims/CLM-1001`, and prints its time and a cost above $0.00.
+- [x] `npm run check:python` passes.
 
 ## Phase 4: The UnderCover Agent on the OpenAI Agents SDK
 

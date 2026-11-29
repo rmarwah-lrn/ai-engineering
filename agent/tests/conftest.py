@@ -1,0 +1,24 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from agent import api
+from backend import db
+from backend.main import app
+
+
+@pytest.fixture
+def requests_made(tmp_path, monkeypatch):
+    """Point the agent at a freshly seeded backend and log the paths it calls."""
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
+    monkeypatch.delenv("AGENT_IMPL", raising=False)
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    db.seed()
+    paths: list[str] = []
+
+    def backend():
+        client = TestClient(app)
+        client.event_hooks["request"] = [lambda r: paths.append(r.url.path)]
+        return client
+
+    monkeypatch.setattr(api, "backend", backend)
+    return paths
