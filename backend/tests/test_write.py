@@ -277,3 +277,43 @@ def test_summary_after_decisions_payments_and_runs(client):
     }
     assert openai["implementation"] == "openai"
     assert openai["runs"] == 1
+
+
+def comparison(batch, implementation, decision="approve", payout=420.0):
+    return {
+        "batch": batch,
+        "claim_id": "CLM-1001",
+        "implementation": implementation,
+        "model": "m",
+        "decision": decision,
+        "payout": payout,
+        "reasons": "r",
+        "policy_section": "s",
+        "seconds": 5.0,
+        "input_tokens": 100,
+        "output_tokens": 10,
+        "cost": 0.001,
+        "steps": [note("Finished")],
+    }
+
+
+def test_comparisons_list_only_the_latest_batch(client):
+    client.post("/api/comparisons", json=comparison("a", "langchain"))
+    client.post("/api/comparisons", json=comparison("b", "openai", "decline", 0))
+    client.post("/api/comparisons", json=comparison("b", "langchain"))
+    rows = client.get("/api/comparisons").json()
+    assert [(r["batch"], r["implementation"]) for r in rows] == [
+        ("b", "langchain"),
+        ("b", "openai"),
+    ]
+    assert rows[0]["steps"][0]["text"] == "Finished"
+    assert status(client) == "waiting"
+
+
+def test_no_comparisons_yet(client):
+    assert client.get("/api/comparisons").json() == []
+
+
+def test_a_comparison_needs_a_known_claim(client):
+    body = {**comparison("a", "openai"), "claim_id": "CLM-9999"}
+    assert client.post("/api/comparisons", json=body).status_code == 404

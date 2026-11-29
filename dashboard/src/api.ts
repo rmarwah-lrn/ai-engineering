@@ -110,6 +110,24 @@ export interface Summary {
   runs: RunTotals[];
 }
 
+export interface Comparison {
+  comparison_id: number;
+  batch: string;
+  claim_id: string;
+  implementation: string;
+  model: string;
+  decision: DecisionKind | "none";
+  payout: number;
+  reasons: string;
+  policy_section: string;
+  seconds: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost: number;
+  steps: Omit<Step, "step_id" | "created_at">[];
+  created_at: string;
+}
+
 export interface Handler {
   handler_id: string;
   name: string;
@@ -128,6 +146,7 @@ function endpoint<T>(path: string): Endpoint<T> {
 export const endpoints = {
   queue: endpoint<QueueEntry[]>("/claims"),
   summary: endpoint<Summary>("/summary"),
+  comparisons: endpoint<Comparison[]>("/comparisons"),
   claim: (id: string) => endpoint<Claim>(`/claims/${id}`),
   steps: (id: string) => endpoint<Step[]>(`/claims/${id}/steps`),
   policy: (id: string) => endpoint<Policy>(`/policies/${id}`),

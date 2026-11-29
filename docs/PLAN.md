@@ -158,9 +158,9 @@ A summary at the top of the queue page, from a new `get_queue_summary` operation
 
 `uv run -m agent.compare` runs both implementations on every claim in the queue, or `uv run -m agent.compare CLM-1001 CLM-1002` on some, as dry runs. In a dry run the agent reads the claim through the API as usual, but `record_decision` and `pay_claim` only capture what the agent decided and change nothing, so the queue, its decisions and its payments are untouched. Each dry run is recorded with the new `record_comparison` operation (`POST /api/comparisons`): the implementation, model, decision, payout, reasons, policy section, time, tokens, cost and timeline. `list_comparisons` (`GET /api/comparisons`) returns the latest batch. A Compare page in the dashboard shows each claim with the two implementations side by side, whether they agree, and totals for each: decisions, agreement, time, tokens and cost. Scoring against the handlers' decisions stays for Week 2 Day 4.
 
-- [ ] A stub-model test runs a comparison of one claim with both implementations and leaves the claim's status, decision, payments, steps and runs unchanged.
-- [ ] The comparison records both implementations' decisions, payouts, stats and timelines, and `GET /api/comparisons` returns the latest batch only.
-- [ ] vitest covers the Compare page: side by side, agreement, totals.
-- [ ] e2e: comparisons recorded through the API show on the Compare page.
-- [ ] `uv run -m agent.compare` against the real model compares the whole queue, and the Compare page shows it.
-- [ ] `npm run check` passes.
+- [x] A stub-model test runs a comparison of one claim with both implementations and leaves the claim's status, decision, payments, steps and runs unchanged.
+- [x] The comparison records both implementations' decisions, payouts, stats and timelines, and `GET /api/comparisons` returns the latest batch only.
+- [x] vitest covers the Compare page: side by side, agreement, totals.
+- [x] e2e: comparisons recorded through the API show on the Compare page.
+- [x] `uv run -m agent.compare` against the real model compares the whole queue, and the Compare page shows it.
+- [x] `npm run check` passes.

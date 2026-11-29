@@ -224,6 +224,22 @@ class Run(BaseModel):
     cost: float
 
 
+class Comparison(BaseModel):
+    batch: str
+    claim_id: str
+    implementation: str
+    model: str
+    decision: Literal["approve", "decline", "refer", "none"]
+    payout: float
+    reasons: str
+    policy_section: str
+    seconds: float
+    input_tokens: int
+    output_tokens: int
+    cost: float
+    steps: list[Step]
+
+
 def status_of(conn: sqlite3.Connection, claim_id: str) -> str:
     """Return a claim's status, or raise 404."""
     row = conn.execute(
@@ -382,3 +398,43 @@ def record_run(claim_id: str, run: Run, conn: Db) -> dict[str, str]:
         ),
     )
     return {"status": "recorded"}
+
+
+@app.post("/api/comparisons", operation_id="record_comparison")
+def record_comparison(comparison: Comparison, conn: Db) -> dict[str, str]:
+    """Record one dry run of an implementation on a claim, for comparison."""
+    c = comparison
+    status_of(conn, c.claim_id)
+    conn.execute(
+        "INSERT INTO comparisons (batch, claim_id, implementation, model, decision,"
+        " payout, reasons, policy_section, seconds, input_tokens, output_tokens,"
+        " cost, steps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            c.batch,
+            c.claim_id,
+            c.implementation,
+            c.model,
+            c.decision,
+            c.payout,
+            c.reasons,
+            c.policy_section,
+            c.seconds,
+            c.input_tokens,
+            c.output_tokens,
+            c.cost,
+            json.dumps([step.model_dump() for step in c.steps]),
+        ),
+    )
+    return {"status": "recorded"}
+
+
+@app.get("/api/comparisons", operation_id="list_comparisons")
+def list_comparisons(conn: Db) -> list[dict[str, Any]]:
+    """List the latest batch of comparisons, in queue order."""
+    rows = conn.execute(
+        """SELECT k.* FROM comparisons k JOIN claims c USING (claim_id)
+           WHERE k.batch = (SELECT batch FROM comparisons
+                            ORDER BY comparison_id DESC LIMIT 1)
+           ORDER BY c.position, k.implementation"""
+    ).fetchall()
+    return [{**dict(row), "steps": json.loads(row["steps"])} for row in rows]

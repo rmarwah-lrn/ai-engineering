@@ -60,8 +60,30 @@ STEP_COLUMNS = {
 }
 
 
+COMPARISONS = """
+CREATE TABLE IF NOT EXISTS comparisons (
+    comparison_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch TEXT NOT NULL,
+    claim_id TEXT NOT NULL REFERENCES claims (claim_id),
+    implementation TEXT NOT NULL,
+    model TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    payout REAL NOT NULL,
+    reasons TEXT NOT NULL,
+    policy_section TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost REAL NOT NULL,
+    steps TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
 def upgrade(db: sqlite3.Connection) -> None:
     """Bring a database up to the current schema, keeping its data."""
+    db.executescript(COMPARISONS)
     existing = {row["name"] for row in db.execute("PRAGMA table_info(steps)")}
     for name, definition in STEP_COLUMNS.items():
         if name not in existing:

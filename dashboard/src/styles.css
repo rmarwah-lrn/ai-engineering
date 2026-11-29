@@ -375,3 +375,8 @@ button:disabled {
 .tile-label {
   font-size: 0.85rem;
 }
+
+.muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
