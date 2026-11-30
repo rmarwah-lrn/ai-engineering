@@ -92,6 +92,7 @@ it("follows the run until it finishes, then shows the summary", async () => {
   expect(
     fetch.mock.calls.filter(([path]) => path === "/api/claims"),
   ).toHaveLength(2);
+  // Once it has finished, the page looks for a new run less often.
   const calls = fetch.mock.calls.length;
   await act(() => vi.advanceTimersByTimeAsync(4000));
   expect(fetch.mock.calls).toHaveLength(calls);
@@ -116,4 +117,18 @@ it("says when the agent is still planning", async () => {
   expect(
     await screen.findByText("The agent is planning its work."),
   ).toBeDefined();
+});
+
+it("notices a run that starts after the page opened", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const routes: Record<string, unknown> = {
+    "/queue-runs/latest": null,
+    "/claims": queue,
+  };
+  vi.stubGlobal("fetch", vi.fn(fakeApi(routes)));
+  render(<App />);
+  await screen.findByText(/has not run the queue yet/);
+  routes["/queue-runs/latest"] = running;
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(await screen.findByText("Running")).toBeDefined();
 });

@@ -147,8 +147,8 @@ The real model on five claims, as the brief asks, and the documents brought up t
 
 Success criteria:
 
-- [ ] After reseeding, the capped LangChain run works five claims on its own and finishes with a summary; the other 20 stay waiting.
-- [ ] In the browser, the to-do list fills in and is ticked off while the run goes, and each claim's page shows its steps, including the sections it read.
-- [ ] The capped Agents SDK run works the next five; 15 stay waiting.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md` (default model, harness, no new framework) and `docs/STATUS.md` (commands, including `--limit`) are up to date.
-- [ ] `npm run check` passes.
+- [x] After reseeding, the capped LangChain run works five claims on its own and finishes with a summary; the other 20 stay waiting.
+- [x] In the browser, the to-do list fills in and is ticked off while the run goes, and each claim's page shows its steps, including the sections it read.
+- [x] The capped Agents SDK run works the next five; 15 stay waiting.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md` (default model, harness, no new framework) and `docs/STATUS.md` (commands, including `--limit`) are up to date.
+- [x] `npm run check` passes.
