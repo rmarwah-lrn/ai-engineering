@@ -86,9 +86,9 @@ The backend records each run of the queue agent and its latest to-do list.
 
 Success criteria:
 
-- [ ] pytest: a run's to-do list is stored in order and replaced by the next write; `GET /api/queue-runs/latest` returns the newest run with its list; finishing a run records its summary and cost; an unknown to-do status is rejected with 422.
-- [ ] `curl -X POST` to start a run and write a list, then `curl localhost:8000/api/queue-runs/latest` shows them.
-- [ ] `npm run check` passes.
+- [x] pytest: a run's to-do list is stored in order and replaced by the next write; `GET /api/queue-runs/latest` returns the newest run with its list; finishing a run records its summary and cost; an unknown to-do status is rejected with 422.
+- [x] `curl -X POST` to start a run and write a list, then `curl localhost:8000/api/queue-runs/latest` shows them.
+- [x] `npm run check` passes.
 
 ## Phase 4: The queue agent, the claim subagent and the cap
 

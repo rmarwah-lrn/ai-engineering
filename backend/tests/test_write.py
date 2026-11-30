@@ -353,3 +353,54 @@ def test_startup_adds_attempts_to_an_older_database(tmp_path, monkeypatch):
     with TestClient(app) as client:
         assert client.post(f"{CLAIM}/start").status_code == 200
         assert client.post(f"{CLAIM}/release").json()["attempts"] == 1
+
+
+def start_run(client, cap=5):
+    body = {"implementation": "langchain", "model": "m", "cap": cap}
+    return client.post("/api/queue-runs", json=body).json()["run_id"]
+
+
+def todo(claim_id, status="to_do"):
+    return {"claim_id": claim_id, "text": f"Decide {claim_id}", "status": status}
+
+
+def test_no_queue_run_yet(client):
+    assert client.get("/api/queue-runs/latest").json() is None
+
+
+def test_the_latest_run_keeps_its_latest_to_do_list(client):
+    old = start_run(client)
+    client.post(f"/api/queue-runs/{old}/todos", json={"todos": [todo("CLM-1009")]})
+    run_id = start_run(client, cap=2)
+    first = [todo("CLM-1002"), todo("CLM-1001")]
+    client.post(f"/api/queue-runs/{run_id}/todos", json={"todos": first})
+    update = [todo("CLM-1002", "done"), todo("CLM-1001", "in_progress")]
+    client.post(f"/api/queue-runs/{run_id}/todos", json={"todos": update})
+    latest = client.get("/api/queue-runs/latest").json()
+    assert (latest["run_id"], latest["cap"], latest["status"]) == (run_id, 2, "running")
+    assert latest["todos"] == update
+
+
+def test_finishing_a_run_records_its_summary_and_cost(client):
+    run_id = start_run(client)
+    end = {
+        "status": "finished",
+        "summary": "Five claims decided.",
+        "input_tokens": 900,
+        "output_tokens": 80,
+        "cost": 0.002,
+    }
+    client.post(f"/api/queue-runs/{run_id}/finish", json=end)
+    latest = client.get("/api/queue-runs/latest").json()
+    assert {k: latest[k] for k in end} == end
+    assert latest["finished_at"]
+
+
+def test_bad_to_do_lists_and_runs_are_refused(client):
+    run_id = start_run(client)
+    bad = {"todos": [todo("CLM-1001", "maybe")]}
+    assert client.post(f"/api/queue-runs/{run_id}/todos", json=bad).status_code == 422
+    good = {"todos": [todo("CLM-1001")]}
+    assert client.post("/api/queue-runs/99/todos", json=good).status_code == 404
+    body = {"implementation": "langchain", "model": "m", "cap": 0}
+    assert client.post("/api/queue-runs", json=body).status_code == 422

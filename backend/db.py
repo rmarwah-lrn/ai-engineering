@@ -60,7 +60,7 @@ STEP_COLUMNS = {
 }
 
 
-COMPARISONS = """
+LATER_TABLES = """
 CREATE TABLE IF NOT EXISTS comparisons (
     comparison_id INTEGER PRIMARY KEY AUTOINCREMENT,
     batch TEXT NOT NULL,
@@ -77,6 +77,27 @@ CREATE TABLE IF NOT EXISTS comparisons (
     cost REAL NOT NULL,
     steps TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS queue_runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    implementation TEXT NOT NULL,
+    model TEXT NOT NULL,
+    cap INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    summary TEXT NOT NULL DEFAULT '',
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cost REAL NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS todos (
+    run_id INTEGER NOT NULL REFERENCES queue_runs,
+    position INTEGER NOT NULL,
+    claim_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    status TEXT NOT NULL,
+    PRIMARY KEY (run_id, position)
 );
 """
 
@@ -96,7 +117,7 @@ def upgrade(db: sqlite3.Connection) -> None:
     """Bring a database up to the current schema, keeping its data."""
     add_columns(db, "steps", STEP_COLUMNS)
     add_columns(db, "claims", CLAIM_COLUMNS)
-    db.executescript(COMPARISONS)
+    db.executescript(LATER_TABLES)
     db.execute(
         "INSERT OR IGNORE INTO documents VALUES ('claims_manual', ?)",
         ((DATA / "claims_manual.md").read_text(encoding="utf-8"),),

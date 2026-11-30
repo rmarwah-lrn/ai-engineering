@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend import db
 
@@ -297,6 +297,30 @@ class Comparison(BaseModel):
     steps: list[Step]
 
 
+class QueueRun(BaseModel):
+    implementation: str
+    model: str
+    cap: int = Field(ge=1)
+
+
+class Todo(BaseModel):
+    claim_id: str
+    text: str
+    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
+
+
+class Todos(BaseModel):
+    todos: list[Todo]
+
+
+class QueueRunEnd(BaseModel):
+    status: Literal["finished", "failed"]
+    summary: str
+    input_tokens: int
+    output_tokens: int
+    cost: float
+
+
 def status_of(conn: sqlite3.Connection, claim_id: str) -> str:
     """Return a claim's status, or raise 404."""
     row = conn.execute(
@@ -501,3 +525,71 @@ def list_comparisons(conn: Db) -> list[dict[str, Any]]:
            ORDER BY c.position, k.implementation"""
     ).fetchall()
     return [{**dict(row), "steps": json.loads(row["steps"])} for row in rows]
+
+
+def queue_run_exists(conn: sqlite3.Connection, run_id: int) -> None:
+    """Raise 404 for an unknown queue run."""
+    if conn.execute("SELECT 1 FROM queue_runs WHERE run_id = ?", (run_id,)).fetchone():
+        return
+    raise HTTPException(404, f"Queue run {run_id} not found")
+
+
+@app.post("/api/queue-runs", operation_id="start_queue_run")
+def start_queue_run(run: QueueRun, conn: Db) -> dict[str, int]:
+    """Start a run of the queue agent, capped at a number of claims."""
+    row = conn.execute(
+        "INSERT INTO queue_runs (implementation, model, cap) VALUES (?, ?, ?)"
+        " RETURNING run_id",
+        (run.implementation, run.model, run.cap),
+    ).fetchone()
+    return {"run_id": row["run_id"]}
+
+
+@app.post("/api/queue-runs/{run_id}/todos", operation_id="write_todos")
+def write_todos(run_id: int, todos: Todos, conn: Db) -> dict[str, str]:
+    """Replace a queue run's to-do list with the agent's latest one."""
+    queue_run_exists(conn, run_id)
+    conn.execute("DELETE FROM todos WHERE run_id = ?", (run_id,))
+    conn.executemany(
+        "INSERT INTO todos VALUES (?, ?, ?, ?, ?)",
+        [
+            (run_id, i, todo.claim_id, todo.text, todo.status)
+            for i, todo in enumerate(todos.todos)
+        ],
+    )
+    return {"status": "recorded"}
+
+
+@app.post("/api/queue-runs/{run_id}/finish", operation_id="finish_queue_run")
+def finish_queue_run(run_id: int, end: QueueRunEnd, conn: Db) -> dict[str, str]:
+    """Record how a queue run ended: its summary for the handlers and its cost."""
+    queue_run_exists(conn, run_id)
+    conn.execute(
+        "UPDATE queue_runs SET status = ?, summary = ?, input_tokens = ?,"
+        " output_tokens = ?, cost = ?, finished_at = CURRENT_TIMESTAMP"
+        " WHERE run_id = ?",
+        (
+            end.status,
+            end.summary,
+            end.input_tokens,
+            end.output_tokens,
+            end.cost,
+            run_id,
+        ),
+    )
+    return {"status": end.status}
+
+
+@app.get("/api/queue-runs/latest", operation_id="get_latest_queue_run")
+def get_latest_queue_run(conn: Db) -> dict[str, Any] | None:
+    """Get the latest queue run with its to-do list, or null before the first."""
+    run = conn.execute(
+        "SELECT * FROM queue_runs ORDER BY run_id DESC LIMIT 1"
+    ).fetchone()
+    if run is None:
+        return None
+    todos = conn.execute(
+        "SELECT claim_id, text, status FROM todos WHERE run_id = ? ORDER BY position",
+        (run["run_id"],),
+    ).fetchall()
+    return {**dict(run), "todos": [dict(todo) for todo in todos]}
