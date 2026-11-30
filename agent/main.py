@@ -1,4 +1,4 @@
-"""The UnderCover Agent: works one claim through the backend's API."""
+"""The UnderCover Agent's runners: the model, the framework and one claim's run."""
 
 import os
 import time
@@ -17,7 +17,7 @@ from agent.usage import Job, Outcome, Step
 load_dotenv(override=True)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "openai/gpt-6-luna"
+DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 IMPLEMENTATIONS = ("langchain", "openai")
 # The OpenAI client backs off up to 8 seconds between retries, so 10 retries
 # outlast OpenRouter's per-minute rate limits.
@@ -25,7 +25,7 @@ MAX_RETRIES = 10
 
 
 def model_name() -> str:
-    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
+    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default."""
     return os.getenv("MODEL_NAME") or DEFAULT_MODEL
 
 
@@ -65,9 +65,8 @@ def openai_model() -> OpenAIChatCompletionsModel:
     return OpenAIChatCompletionsModel(model=model_name(), openai_client=client)
 
 
-def execute(job: Job, impl: str, llm: Any) -> Outcome:
-    """Work one claim with the given implementation."""
-    instructions = api.get_instructions()
+def execute(job: Job, impl: str, llm: Any, instructions: str) -> Outcome:
+    """Run one job with the given implementation."""
     if impl == "openai":
         return openai_agent.run(
             job, instructions, llm or openai_model(), reasoning_effort()
@@ -81,8 +80,12 @@ def stopped(error: Exception) -> Step:
 
 
 def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
-    """Run the agent on one claim, record its steps and stats, return its reply."""
+    """Run the claim agent on one claim, record its steps and stats, return its reply.
+
+    A run that fails, or ends without a decision, counts a failed attempt.
+    """
     impl = implementation()
+    instructions = api.get_instructions("claim")
     api.start_claim(claim_id)
     started = time.perf_counter()
 
@@ -90,8 +93,8 @@ def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
         api.record_step(claim_id, asdict(step))
 
     try:
-        job = Job(claim_id, thread_id, api.TOOLS, on_step)
-        outcome = execute(job, impl, llm)
+        job = Job(f"Claim {claim_id}", thread_id, api.TOOLS, on_step)
+        outcome = execute(job, impl, llm, instructions)
     except Exception as error:
         on_step(stopped(error))
         api.release_claim(claim_id)
@@ -108,4 +111,7 @@ def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
             "cost": outcome.cost,
         },
     )
+    if api.fetch(f"/claims/{claim_id}")["status"] == "in_progress":
+        on_step(Step("note", "Stopped: the agent finished without a decision"))
+        api.release_claim(claim_id)
     return outcome.reply

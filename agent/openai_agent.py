@@ -94,7 +94,7 @@ def run(
         ),
     )
     result = Runner.run_sync(
-        agent, f"Claim {job.claim_id}", hooks=StepRecorder(job.on_step), max_turns=20
+        agent, job.prompt, hooks=StepRecorder(job.on_step), max_turns=job.max_turns
     )
     usage = result.context_wrapper.usage
     return Outcome(

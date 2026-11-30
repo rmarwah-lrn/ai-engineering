@@ -36,7 +36,10 @@ function routesFor(current: Claim): Routes {
     "/policies/POL-2001": policy,
     "/customers/CUS-3001/history": history,
     "/handlers": handlers,
-    "/instructions": { text: "You are the UnderCover Agent." },
+    "/instructions": {
+      queue: "You run the queue.",
+      claim: "You decide one claim.",
+    },
   };
 }
 
@@ -212,13 +215,16 @@ it("never shows the last claim's policy on the next claim", async () => {
   expect(screen.queryByText("UnderCover Premium")).toBeNull();
 });
 
-it("shows the agent's instructions, read only", async () => {
+it("shows both agents' instructions, read only", async () => {
   window.location.hash = "#/instructions";
   vi.stubGlobal("fetch", vi.fn(fakeApi(routesFor(claim))));
   render(<App />);
-  expect(
-    await screen.findByText("You are the UnderCover Agent."),
-  ).toBeDefined();
+  const queue = await screen.findByRole("region", {
+    name: "Running the queue",
+  });
+  expect(within(queue).getByText("You run the queue.")).toBeDefined();
+  const claimPanel = screen.getByRole("region", { name: "Working a claim" });
+  expect(within(claimPanel).getByText("You decide one claim.")).toBeDefined();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
 });

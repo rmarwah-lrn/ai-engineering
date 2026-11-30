@@ -17,17 +17,17 @@ from openai.types.responses import (
 USAGE = {"input_tokens": 100, "output_tokens": 10}
 
 
-def turns(payout: float) -> list[dict[str, Any]]:
-    """The turns of a model that decides CLM-1001 as an approval of the payout."""
+def turns(payout: float, claim_id: str = "CLM-1001") -> list[dict[str, Any]]:
+    """The turns of a claim agent that approves a claim with the payout."""
     decision = {
-        "claim_id": "CLM-1001",
+        "claim_id": claim_id,
         "decision": "approve",
         "payout": payout,
         "reasons": "A covered delay.",
         "policy_section": "Section 3, Trip Delay",
     }
     return [
-        {"calls": [("get_claim", {"claim_id": "CLM-1001"})], "cost": 0.001},
+        {"calls": [("get_claim", {"claim_id": claim_id})], "cost": 0.001},
         {
             "calls": [
                 ("get_policy", {"policy_id": "POL-2001"}),
@@ -38,7 +38,7 @@ def turns(payout: float) -> list[dict[str, Any]]:
         },
         {"calls": [("record_decision", decision)], "cost": 0.001},
         {
-            "calls": [("pay_claim", {"claim_id": "CLM-1001", "amount": payout})],
+            "calls": [("pay_claim", {"claim_id": claim_id, "amount": payout})],
             "cost": 0.001,
         },
         {"text": f"Approved, ${payout:,.2f}.", "cost": 0.002},
@@ -125,10 +125,18 @@ class OpenAIStub(Model):
         raise NotImplementedError
 
 
-def stub(implementation: str, payout: float, fail: bool = False) -> Any:
-    script = turns(payout)
-    if fail:
-        script = [script[0], {"error": "Error code: 429 - rate limit exceeded"}]
+def scripted(implementation: str, script: list[dict[str, Any]]) -> Any:
+    """A stub model for either implementation that follows a script."""
     return (
         langchain_stub(script) if implementation == "langchain" else OpenAIStub(script)
     )
+
+
+def stub(
+    implementation: str, payout: float, fail: bool = False, claim_id: str = "CLM-1001"
+) -> Any:
+    """A claim agent that approves the claim, or fails after reading it."""
+    script = turns(payout, claim_id)
+    if fail:
+        script = [script[0], {"error": "Error code: 429 - rate limit exceeded"}]
+    return scripted(implementation, script)

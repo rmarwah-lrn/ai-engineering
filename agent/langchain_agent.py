@@ -78,10 +78,12 @@ def run(job: Job, instructions: str, llm: BaseChatModel) -> Outcome:
         llm, tools=[tool(t) for t in job.tools], system_prompt=instructions
     )
     result = agent.invoke(
-        {"messages": [{"role": "user", "content": f"Claim {job.claim_id}"}]},
+        {"messages": [{"role": "user", "content": job.prompt}]},
         config={
             "configurable": {"thread_id": job.thread_id},
             "callbacks": [StepRecorder(job.on_step)],
+            # Each turn is a model step and a tools step.
+            "recursion_limit": 2 * job.max_turns + 1,
         },
     )
     replies = [m for m in result["messages"] if isinstance(m, AIMessage)]

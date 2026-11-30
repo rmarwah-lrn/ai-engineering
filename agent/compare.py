@@ -66,11 +66,13 @@ def compare_claim(claim_id: str, impl: str, batch: str, llm: Any = None) -> dict
     """Dry-run one implementation on one claim and record the comparison."""
     tools, captured = dry_tools()
     steps: list[Step] = []
-    job = Job(claim_id, f"compare-{batch}-{claim_id}-{impl}", tools, steps.append)
+    job = Job(
+        f"Claim {claim_id}", f"compare-{batch}-{claim_id}-{impl}", tools, steps.append
+    )
     started = time.perf_counter()
     tokens = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
     try:
-        outcome = execute(job, impl, llm)
+        outcome = execute(job, impl, llm, api.get_instructions("claim"))
         tokens = {
             "input_tokens": outcome.input_tokens,
             "output_tokens": outcome.output_tokens,

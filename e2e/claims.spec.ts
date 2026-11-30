@@ -95,7 +95,10 @@ test("the instructions page shows the agent's instructions", async ({
   await page.goto("/");
   await page.getByRole("link", { name: "Instructions" }).click();
   await expect(
-    page.getByText("You are the UnderCover Agent.", { exact: false }),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Running the queue" }),
+  ).toContainText("work_claim");
+  await expect(
+    page.getByRole("region", { name: "Working a claim" }),
+  ).toContainText("read_section");
   await expect(page.getByRole("textbox")).toHaveCount(0);
 });

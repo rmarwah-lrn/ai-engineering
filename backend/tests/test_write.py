@@ -120,10 +120,15 @@ def test_a_claim_is_decided_once(client):
     assert decide(client).status_code == 409
 
 
-def test_instructions(client):
-    text = client.get("/api/instructions").json()["text"]
-    assert text == INSTRUCTIONS.read_text(encoding="utf-8")
-    assert "record_decision" in text
+def test_instructions_for_both_agents(client):
+    instructions = client.get("/api/instructions").json()
+    assert instructions["claim"] == (INSTRUCTIONS / "claim.md").read_text(
+        encoding="utf-8"
+    )
+    assert "record_decision" in instructions["claim"]
+    assert "read_section" in instructions["claim"]
+    assert "work_claim" in instructions["queue"]
+    assert "write_todos" in instructions["queue"]
 
 
 def test_runs_are_recorded(client):

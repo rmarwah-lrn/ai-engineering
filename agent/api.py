@@ -107,9 +107,9 @@ TOOLS: list[Callable[..., str]] = [
 ]
 
 
-def get_instructions() -> str:
-    """Get the agent's instructions from the backend."""
-    return fetch("/instructions")["text"]
+def get_instructions(agent: Literal["queue", "claim"]) -> str:
+    """Get the queue agent's or the claim agent's instructions from the backend."""
+    return fetch("/instructions")[agent]
 
 
 def waiting_claims() -> list[str]:

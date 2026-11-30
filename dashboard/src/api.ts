@@ -153,7 +153,7 @@ export const endpoints = {
   policy: (id: string) => endpoint<Policy>(`/policies/${id}`),
   history: (id: string) => endpoint<History>(`/customers/${id}/history`),
   handlers: endpoint<Handler[]>("/handlers"),
-  instructions: endpoint<{ text: string }>("/instructions"),
+  instructions: endpoint<{ queue: string; claim: string }>("/instructions"),
 };
 
 export async function get<T>({ path }: Endpoint<T>): Promise<T> {

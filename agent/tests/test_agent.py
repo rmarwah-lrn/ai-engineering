@@ -2,13 +2,8 @@ import pytest
 
 from agent import __main__ as cli
 from agent import api, main
+from agent.harness import Models
 from agent.tests.stubs import stub
-
-
-@pytest.fixture(params=["langchain", "openai"])
-def implementation(request, requests_made, monkeypatch):
-    monkeypatch.setenv("AGENT_IMPL", request.param)
-    return request.param
 
 
 def test_works_a_claim_from_waiting_to_decided(implementation):
@@ -44,27 +39,25 @@ def test_records_the_run(implementation):
     main.run("CLM-1001", "t-1", stub(implementation, 420.0))
     (run,) = api.fetch("/claims/CLM-1001")["runs"]
     assert run["implementation"] == implementation
-    assert run["model"] == "openai/gpt-6-luna"
+    assert run["model"] == main.DEFAULT_MODEL
     assert run["input_tokens"] == 500
     assert run["output_tokens"] == 50
     assert run["cost"] == pytest.approx(0.006)
 
 
-def test_command_line_works_the_queue(implementation, monkeypatch, capsys):
-    model = stub(implementation, 420.0)
-    monkeypatch.setattr(main, "model", lambda: model)
-    monkeypatch.setattr(main, "openai_model", lambda: model)
-    monkeypatch.setattr(api, "waiting_claims", lambda: ["CLM-1001"])
-    cli.main(api.waiting_claims())
-    out = capsys.readouterr().out
-    assert "CLM-1001  approve  $    420.00" in out
-    assert "1 claims" in out
-    assert f"({implementation}, openai/gpt-6-luna)" in out
+def test_command_line_works_a_named_claim(implementation, capsys):
+    cli.main(["CLM-1001"], Models(claim=lambda c: stub(implementation, 420.0)))
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        f"({implementation}, {main.DEFAULT_MODEL})",
+        "CLM-1001: approve $420.00.",
+    ]
 
 
-def test_command_line_with_nothing_waiting(requests_made, capsys):
+def test_command_line_with_nothing_waiting(requests_made, monkeypatch, capsys):
+    monkeypatch.setattr(api, "waiting_claims", lambda: [])
     cli.main([])
-    assert capsys.readouterr().out == "No waiting claims.\n"
+    assert capsys.readouterr().out.splitlines()[-1] == "No waiting claims."
 
 
 def test_waiting_claims_in_queue_order(requests_made):
@@ -75,8 +68,8 @@ def test_waiting_claims_in_queue_order(requests_made):
 def test_models(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    assert main.model().model_name == "openai/gpt-6-luna"
-    assert main.openai_model().model == "openai/gpt-6-luna"
+    assert main.model().model_name == main.DEFAULT_MODEL
+    assert main.openai_model().model == main.DEFAULT_MODEL
     assert main.reasoning_effort() == "low"
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert main.model().model_name == "openrouter/free"
@@ -102,16 +95,13 @@ def test_a_failed_run_puts_the_claim_back_in_the_queue(implementation):
     assert steps[-1] == "Stopped: ModelFailure: Error code: 429 - rate limit exceeded"
 
 
-def test_command_line_carries_on_after_a_failure(implementation, monkeypatch, capsys):
+def test_command_line_carries_on_after_a_failure(implementation, capsys):
     models = iter([stub(implementation, 420.0, fail=True), stub(implementation, 420.0)])
-    monkeypatch.setattr(main, "model", lambda: next(models))
-    monkeypatch.setattr(main, "openai_model", lambda: next(models))
-    cli.main(["CLM-1001", "CLM-1001"])
+    cli.main(["CLM-1001", "CLM-1001"], Models(claim=lambda c: next(models)))
     out = capsys.readouterr().out.splitlines()
-    assert out[0].startswith("CLM-1001  failed   ModelFailure: Error code: 429")
-    assert out[1].startswith("CLM-1001  approve")
-    assert out[2].startswith("1 claims")
-    assert out[2].endswith("1 failed and back in the queue")
+    assert out[1].startswith("CLM-1001: failed (ModelFailure: Error code: 429")
+    assert out[1].endswith("It is back in the queue to try again.")
+    assert out[2] == "CLM-1001: approve $420.00."
 
 
 def test_models_retry_when_rate_limited(monkeypatch):
@@ -158,11 +148,12 @@ def test_reads_sections_instead_of_the_whole_wording(implementation, requests_ma
 
 
 def test_a_claim_left_in_progress_is_released_when_the_next_run_starts(
-    requests_made, capsys
+    requests_made, monkeypatch, capsys
 ):
     api.start_claim("CLM-1002")  # a run that was killed partway
+    monkeypatch.setattr(api, "waiting_claims", lambda: [])
     cli.main([])
-    assert "CLM-1002  released" in capsys.readouterr().out
+    assert "CLM-1002: released" in capsys.readouterr().out
     claim = api.fetch("/claims/CLM-1002")
     assert (claim["status"], claim["attempts"]) == ("waiting", 1)
     steps = api.fetch("/claims/CLM-1002/steps")

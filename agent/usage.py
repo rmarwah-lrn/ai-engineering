@@ -21,14 +21,18 @@ class Step:
 OnStep = Callable[[Step], None]
 
 
+CLAIM_TURNS = 20
+
+
 @dataclass
 class Job:
-    """One claim for the agent to work, with the tools it may use."""
+    """One job for an agent: its first message, the tools it may use and its limit."""
 
-    claim_id: str
+    prompt: str
     thread_id: str
     tools: list[Callable[..., str]]
     on_step: OnStep
+    max_turns: int = CLAIM_TURNS
 
 
 @dataclass

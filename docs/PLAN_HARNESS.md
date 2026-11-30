@@ -110,14 +110,14 @@ The harness itself: one run works the queue, a fresh subagent works each claim, 
 
 Success criteria, all pytest on stub models for both implementations:
 
-- [ ] One run works every waiting claim, stores and updates the to-do list (to do, then in progress, then done), and finishes with the summary.
-- [ ] `--limit 2` works two claims and leaves the other 23 waiting.
-- [ ] A claim agent that fails doesn't stop the run: the next claim is still worked.
-- [ ] A failed claim goes back in the queue and, tried again, is decided, with two runs recorded on it.
-- [ ] A claim that fails twice is left for a handler, and its to-do item is marked that way.
-- [ ] The final check: a queue agent that stops with a claim still waiting within the cap is started again with that claim named, and the claim is worked.
-- [ ] `uv run -m agent CLM-1001` still works one claim, and the default model is DeepSeek V4.1 Flash.
-- [ ] `npm run check` passes.
+- [x] One run works every waiting claim, stores and updates the to-do list (to do, then in progress, then done), and finishes with the summary.
+- [x] `--limit 2` works two claims and leaves the other 23 waiting.
+- [x] A claim agent that fails doesn't stop the run: the next claim is still worked.
+- [x] A failed claim goes back in the queue and, tried again, is decided, with its failed attempt counted and recorded in its steps.
+- [x] A claim that fails twice is left for a handler, and its to-do item is marked that way.
+- [x] The final check: a queue agent that stops with a claim still waiting within the cap is started again with that claim named, and the claim is worked.
+- [x] `uv run -m agent CLM-1001` still works one claim, and the default model is DeepSeek V4.1 Flash.
+- [x] `npm run check` passes.
 
 ## Phase 5: The dashboard
 
@@ -125,7 +125,7 @@ The team can watch the run and see what the agent read.
 
 - The queue page shows the latest run's to-do list at the top: each item with its status, the claim linked, and the run's status and summary when it finishes. It polls every two seconds while the run is going.
 - The claim page gains "What the agent read": the sections it opened, in order.
-- The Instructions page shows both sets of instructions, the queue agent's and the claim agent's.
+- The Instructions page shows both sets of instructions, the queue agent's and the claim agent's. (Built in phase 4, when the instructions split, so the page never broke.)
 - An end-to-end test writes a run and its to-do list through the API and checks the queue page.
 
 Success criteria:

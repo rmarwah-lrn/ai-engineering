@@ -6,6 +6,12 @@ from backend import db
 from backend.main import app
 
 
+@pytest.fixture(autouse=True)
+def no_real_model(monkeypatch):
+    """Tests never call a model: without a key, a real model fails at once."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+
 @pytest.fixture
 def requests_made(tmp_path, monkeypatch):
     """Point the agent at a freshly seeded backend and log the paths it calls."""
@@ -22,3 +28,10 @@ def requests_made(tmp_path, monkeypatch):
 
     monkeypatch.setattr(api, "backend", backend)
     return paths
+
+
+@pytest.fixture(params=["langchain", "openai"])
+def implementation(request, requests_made, monkeypatch):
+    """Run the test on each implementation."""
+    monkeypatch.setenv("AGENT_IMPL", request.param)
+    return request.param

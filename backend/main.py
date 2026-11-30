@@ -25,7 +25,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 
-INSTRUCTIONS = Path(__file__).parent / "instructions.md"
+INSTRUCTIONS = Path(__file__).parent / "instructions"
 
 
 def connection() -> Iterator[sqlite3.Connection]:
@@ -343,8 +343,11 @@ def approval_limit(conn: sqlite3.Connection) -> float:
 
 @app.get("/api/instructions", operation_id="get_instructions")
 def get_instructions() -> dict[str, str]:
-    """Get the UnderCover Agent's instructions."""
-    return {"text": INSTRUCTIONS.read_text(encoding="utf-8")}
+    """Get the instructions for the queue agent and for the claim agent."""
+    return {
+        agent: (INSTRUCTIONS / f"{agent}.md").read_text(encoding="utf-8")
+        for agent in ("queue", "claim")
+    }
 
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
