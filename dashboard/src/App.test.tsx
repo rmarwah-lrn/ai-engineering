@@ -25,6 +25,9 @@ it("shows the queue with each claim's status", async () => {
   expect(screen.getByText("Waiting for sign-off")).toBeDefined();
   expect(screen.getByText("Waiting")).toBeDefined();
   expect(screen.getByText("In progress")).toBeDefined();
+  expect(screen.getByText("Left for a handler").className).toContain(
+    "status-needs_handler",
+  );
   expect(screen.getByText("Approve $1,250.00")).toBeDefined();
   expect(within(rows[1]).getByText("Trip delay")).toBeDefined();
   expect(

@@ -24,6 +24,7 @@ export const statusLabels: Record<Status, string> = {
   in_progress: "In progress",
   awaiting_signoff: "Waiting for sign-off",
   decided: "Decided",
+  needs_handler: "Left for a handler",
 };
 
 export function label(snakeCase: string): string {

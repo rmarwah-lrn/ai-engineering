@@ -5,7 +5,13 @@ import type { Summary } from "./api";
 import { fakeApi, queue } from "./fixtures";
 
 const summary: Summary = {
-  statuses: { waiting: 14, in_progress: 1, awaiting_signoff: 2, decided: 8 },
+  statuses: {
+    waiting: 13,
+    in_progress: 1,
+    awaiting_signoff: 2,
+    decided: 8,
+    needs_handler: 1,
+  },
   decisions: { approve: 7, decline: 2, refer: 1 },
   money: { approved: 6240, paid: 2850, awaiting_signoff: 3390 },
   runs: [
@@ -52,7 +58,8 @@ it("summarizes the queue above it", async () => {
   await screen.findByRole("region", { name: "Queue summary" });
   const tile = (label: string) =>
     panel().getByText(label).parentElement?.textContent;
-  expect(tile("Waiting")).toBe("14Waiting");
+  expect(tile("Waiting")).toBe("13Waiting");
+  expect(tile("Left for a handler")).toBe("1Left for a handler");
   expect(tile("In progress")).toBe("1In progress");
   expect(tile("Decided")).toBe("8Decided");
   expect(tile("Approved")).toBe("7Approved");

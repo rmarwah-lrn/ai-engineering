@@ -1,4 +1,5 @@
-export type Status = "waiting" | "in_progress" | "awaiting_signoff" | "decided";
+export type Status =
+  "waiting" | "in_progress" | "awaiting_signoff" | "decided" | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
 
 export interface QueueEntry {

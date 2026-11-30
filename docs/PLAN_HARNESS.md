@@ -66,11 +66,11 @@ The backend learns to count failed attempts and to leave a claim for a handler. 
 
 Success criteria:
 
-- [ ] pytest: release once puts the claim back as waiting with one attempt, release again leaves it as `needs_handler`, and a claim that is decided or waiting can't be released (409).
-- [ ] pytest: a claim left in progress is released when the next run starts.
-- [ ] pytest: deciding or paying a released claim a second time is still refused.
-- [ ] vitest: the badge and the summary show "Left for a handler".
-- [ ] `npm run check` passes.
+- [x] pytest: release once puts the claim back as waiting with one attempt, release again leaves it as `needs_handler`, and a claim that is decided or waiting can't be released (409).
+- [x] pytest: a claim left in progress is released when the next run starts.
+- [x] pytest: deciding or paying a released claim a second time is still refused.
+- [x] vitest: the badge and the summary show "Left for a handler".
+- [x] `npm run check` passes.
 
 ## Phase 3: Queue runs and the to-do list in the backend
 

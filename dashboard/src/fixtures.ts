@@ -41,6 +41,16 @@ export const queue: QueueEntry[] = [
     decision: null,
     payout: null,
   },
+  {
+    claim_id: "CLM-1005",
+    claim_type: "medical",
+    summary: "Clinic visit in Lisbon",
+    submitted_on: "2026-06-28",
+    amount_claimed: 310,
+    status: "needs_handler",
+    decision: null,
+    payout: null,
+  },
 ];
 
 export const claim: Claim = {

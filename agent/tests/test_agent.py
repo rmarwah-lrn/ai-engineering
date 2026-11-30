@@ -62,7 +62,7 @@ def test_command_line_works_the_queue(implementation, monkeypatch, capsys):
     assert f"({implementation}, openai/gpt-6-luna)" in out
 
 
-def test_command_line_with_nothing_waiting(capsys):
+def test_command_line_with_nothing_waiting(requests_made, capsys):
     cli.main([])
     assert capsys.readouterr().out == "No waiting claims.\n"
 
@@ -155,3 +155,22 @@ def test_reads_sections_instead_of_the_whole_wording(implementation, requests_ma
     assert [s["text"] for s in reads] == ["Policy wording, 3. Trip Delay"]
     assert "/api/documents/policy_wording/sections/3" in requests_made
     assert "/api/policy-wording" not in requests_made
+
+
+def test_a_claim_left_in_progress_is_released_when_the_next_run_starts(
+    requests_made, capsys
+):
+    api.start_claim("CLM-1002")  # a run that was killed partway
+    cli.main([])
+    assert "CLM-1002  released" in capsys.readouterr().out
+    claim = api.fetch("/claims/CLM-1002")
+    assert (claim["status"], claim["attempts"]) == ("waiting", 1)
+    steps = api.fetch("/claims/CLM-1002/steps")
+    assert steps[-1]["text"].startswith("Released: a run stopped")
+
+
+def test_a_failed_run_counts_an_attempt(implementation, monkeypatch):
+    with pytest.raises(Exception, match="429"):
+        main.run("CLM-1001", "t-1", stub(implementation, 420.0, fail=True))
+    claim = api.fetch("/claims/CLM-1001")
+    assert (claim["status"], claim["attempts"]) == ("waiting", 1)

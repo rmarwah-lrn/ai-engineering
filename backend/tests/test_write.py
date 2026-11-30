@@ -155,7 +155,10 @@ def test_concurrent_reads_and_writes(client):
 def test_release_puts_a_failed_claim_back_in_the_queue(client):
     client.post(f"{CLAIM}/start")
     client.post(f"{CLAIM}/steps", json=note("Stopped: rate limited"))
-    assert client.post(f"{CLAIM}/release").json() == {"status": "waiting"}
+    assert client.post(f"{CLAIM}/release").json() == {
+        "status": "waiting",
+        "attempts": 1,
+    }
     assert status(client) == "waiting"
     assert [s["text"] for s in client.get(f"{CLAIM}/steps").json()] == [
         "Stopped: rate limited"
@@ -212,6 +215,7 @@ def test_summary_of_a_fresh_queue(client):
             "in_progress": 0,
             "awaiting_signoff": 0,
             "decided": 0,
+            "needs_handler": 0,
         },
         "decisions": {"approve": 0, "decline": 0, "refer": 0},
         "money": {"approved": 0, "paid": 0, "awaiting_signoff": 0},
@@ -258,6 +262,7 @@ def test_summary_after_decisions_payments_and_runs(client):
         "in_progress": 0,
         "awaiting_signoff": 1,
         "decided": 2,
+        "needs_handler": 0,
     }
     assert summary["decisions"] == {"approve": 2, "decline": 1, "refer": 0}
     assert summary["money"] == {
@@ -317,3 +322,34 @@ def test_no_comparisons_yet(client):
 def test_a_comparison_needs_a_known_claim(client):
     body = {**comparison("a", "openai"), "claim_id": "CLM-9999"}
     assert client.post("/api/comparisons", json=body).status_code == 404
+
+
+def test_a_second_failure_leaves_the_claim_for_a_handler(client):
+    client.post(f"{CLAIM}/start")
+    client.post(f"{CLAIM}/release")
+    client.post(f"{CLAIM}/start")
+    release = client.post(f"{CLAIM}/release").json()
+    assert release == {"status": "needs_handler", "attempts": 2}
+    claim = client.get(CLAIM).json()
+    assert (claim["status"], claim["attempts"]) == ("needs_handler", 2)
+    assert client.post(f"{CLAIM}/start").status_code == 409
+    assert client.get("/api/summary").json()["statuses"]["needs_handler"] == 1
+
+
+def test_a_released_claim_is_never_decided_or_paid_twice(client):
+    client.post(f"{CLAIM}/start")
+    decide(client, payout=420.0)
+    client.post(f"{CLAIM}/payment", json={"amount": 420.0})
+    assert client.post(f"{CLAIM}/release").status_code == 409
+    assert decide(client).status_code == 409
+    assert client.post(f"{CLAIM}/payment", json={"amount": 420.0}).status_code == 409
+
+
+def test_startup_adds_attempts_to_an_older_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "old.db"))
+    with sqlite3.connect(db.path()) as conn:
+        conn.executescript(db.SCHEMA)
+        conn.execute("INSERT INTO claims VALUES ('CLM-1001', 0, 'waiting', '{}')")
+    with TestClient(app) as client:
+        assert client.post(f"{CLAIM}/start").status_code == 200
+        assert client.post(f"{CLAIM}/release").json()["attempts"] == 1

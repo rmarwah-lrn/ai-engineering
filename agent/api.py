@@ -1,9 +1,12 @@
 """The agent's view of UnderCover: the backend's API, with no agent framework."""
 
 from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any, Literal
 
 import httpx
+
+from agent.usage import Step
 
 BACKEND_URL = "http://localhost:8000"
 
@@ -119,9 +122,20 @@ def start_claim(claim_id: str) -> None:
     send(f"/claims/{claim_id}/start")
 
 
-def release_claim(claim_id: str) -> None:
-    """Put a claim back in the queue after a failed run, if it has no decision."""
+def release_claim(claim_id: str) -> str:
+    """Count a failed run on a claim with no decision yet; return its status."""
     call("POST", f"/claims/{claim_id}/release")
+    return fetch(f"/claims/{claim_id}")["status"]
+
+
+def recover_stuck_claims() -> list[str]:
+    """Release the claims a stopped run left in progress, counting an attempt."""
+    stuck = [c["claim_id"] for c in fetch("/claims") if c["status"] == "in_progress"]
+    for claim_id in stuck:
+        note = Step("note", "Released: a run stopped while working on this claim")
+        record_step(claim_id, asdict(note))
+        release_claim(claim_id)
+    return stuck
 
 
 def record_step(claim_id: str, step: dict[str, Any]) -> None:

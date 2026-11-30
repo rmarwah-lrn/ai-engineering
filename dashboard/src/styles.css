@@ -157,6 +157,11 @@ th {
   background: var(--sea-green);
 }
 
+.status-needs_handler {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
 .claim-header {
   display: flex;
   flex-wrap: wrap;
@@ -359,6 +364,11 @@ button:disabled {
 
 .tile.status-awaiting_signoff {
   background: var(--cerulean);
+  color: #ffffff;
+}
+
+.tile.status-needs_handler {
+  background: var(--raspberry);
   color: #ffffff;
 }
 

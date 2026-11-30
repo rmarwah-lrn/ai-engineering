@@ -99,7 +99,7 @@ def list_claims(conn: Db) -> list[dict[str, Any]]:
 def get_queue_summary(conn: Db) -> dict[str, Any]:
     """Summarize the queue: statuses, decisions, money and the agent's runs."""
     statuses = dict.fromkeys(
-        ("waiting", "in_progress", "awaiting_signoff", "decided"), 0
+        ("waiting", "in_progress", "awaiting_signoff", "decided", "needs_handler"), 0
     )
     for row in conn.execute("SELECT status, COUNT(*) AS n FROM claims GROUP BY status"):
         statuses[row["status"]] = row["n"]
@@ -133,17 +133,18 @@ def get_queue_summary(conn: Db) -> dict[str, Any]:
 
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
-    """Get one claim in full, with its status, decision and runs."""
+    """Get one claim in full, with its status, attempts, decision and runs."""
     claim = find(conn, "claims", "claim_id", claim_id)
-    status = conn.execute(
-        "SELECT status FROM claims WHERE claim_id = ?", (claim_id,)
-    ).fetchone()["status"]
+    row = conn.execute(
+        "SELECT status, attempts FROM claims WHERE claim_id = ?", (claim_id,)
+    ).fetchone()
     runs = conn.execute(
         "SELECT * FROM runs WHERE claim_id = ? ORDER BY run_id", (claim_id,)
     ).fetchall()
     return {
         **claim,
-        "status": status,
+        "status": row["status"],
+        "attempts": row["attempts"],
         "decision": decision_of(conn, claim_id),
         "runs": [dict(run) for run in runs],
     }
@@ -187,6 +188,7 @@ DOCUMENT_NAMES: dict[str, str] = {
     "claims_manual": "Claims manual",
 }
 SEARCH_LINE = 200
+MAX_ATTEMPTS = 2
 
 
 def sections(conn: sqlite3.Connection, name: str) -> list[dict[str, str]]:
@@ -331,12 +333,18 @@ def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
 
 
 @app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
-def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
-    """Put a claim whose run failed back in the queue as waiting."""
+def release_claim(claim_id: str, conn: Db) -> dict[str, Any]:
+    """Count a failed attempt: back in the queue, or left for a handler after two."""
     if status_of(conn, claim_id) != "in_progress":
         raise HTTPException(409, f"{claim_id} is not in progress")
-    set_status(conn, claim_id, "waiting")
-    return {"status": "waiting"}
+    attempts = conn.execute(
+        "UPDATE claims SET attempts = attempts + 1 WHERE claim_id = ?"
+        " RETURNING attempts",
+        (claim_id,),
+    ).fetchone()["attempts"]
+    status = "needs_handler" if attempts >= MAX_ATTEMPTS else "waiting"
+    set_status(conn, claim_id, status)
+    return {"status": status, "attempts": attempts}
 
 
 @app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")

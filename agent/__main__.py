@@ -26,6 +26,8 @@ def work(claim_id: str) -> tuple[float, float] | None:
 
 def main(claim_ids: list[str]) -> None:
     """Work each claim in turn, then print the totals."""
+    for claim_id in api.recover_stuck_claims():
+        print(f"{claim_id}  released: a run stopped while working on it")
     if not claim_ids:
         print("No waiting claims.")
         return

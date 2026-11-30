@@ -81,17 +81,26 @@ CREATE TABLE IF NOT EXISTS comparisons (
 """
 
 
+CLAIM_COLUMNS = {"attempts": "INTEGER NOT NULL DEFAULT 0"}
+
+
+def add_columns(db: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    """Add the columns a table is missing."""
+    existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+    for name, definition in columns.items():
+        if name not in existing:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+
 def upgrade(db: sqlite3.Connection) -> None:
     """Bring a database up to the current schema, keeping its data."""
+    add_columns(db, "steps", STEP_COLUMNS)
+    add_columns(db, "claims", CLAIM_COLUMNS)
     db.executescript(COMPARISONS)
     db.execute(
         "INSERT OR IGNORE INTO documents VALUES ('claims_manual', ?)",
         ((DATA / "claims_manual.md").read_text(encoding="utf-8"),),
     )
-    existing = {row["name"] for row in db.execute("PRAGMA table_info(steps)")}
-    for name, definition in STEP_COLUMNS.items():
-        if name not in existing:
-            db.execute(f"ALTER TABLE steps ADD COLUMN {name} {definition}")
 
 
 def path() -> Path:
@@ -115,7 +124,8 @@ def seed() -> None:
         db.executescript(SCHEMA)
         upgrade(db)
         db.executemany(
-            "INSERT INTO claims VALUES (?, ?, 'waiting', ?)",
+            "INSERT INTO claims (claim_id, position, status, data)"
+            " VALUES (?, ?, 'waiting', ?)",
             [(c["claim_id"], i, json.dumps(c)) for i, c in enumerate(claims)],
         )
         db.executemany(

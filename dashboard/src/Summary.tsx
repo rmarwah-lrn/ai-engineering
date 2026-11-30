@@ -7,6 +7,7 @@ const statuses: Status[] = [
   "in_progress",
   "awaiting_signoff",
   "decided",
+  "needs_handler",
 ];
 
 function Tile({
