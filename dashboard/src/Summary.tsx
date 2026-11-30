@@ -58,8 +58,8 @@ function RunTable({ runs }: Readonly<{ runs: SummaryData["runs"] }>) {
   );
 }
 
-export function Summary() {
-  const summary = useApi(endpoints.summary);
+export function Summary({ refresh = 0 }: Readonly<{ refresh?: number }>) {
+  const summary = useApi(endpoints.summary, refresh);
   if (!summary || summary instanceof Error) return null;
   return (
     <section className="panel summary" aria-label="Queue summary">

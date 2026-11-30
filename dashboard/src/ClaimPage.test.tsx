@@ -235,3 +235,31 @@ it("says when the instructions cannot load", async () => {
   render(<App />);
   expect((await screen.findByRole("alert")).textContent).toContain("404");
 });
+
+it("lists the sections the agent read", async () => {
+  const routes = routesFor(claim);
+  routes["/claims/CLM-1001/steps"] = [
+    ...steps,
+    {
+      ...steps[3],
+      step_id: 6,
+      kind: "read",
+      text: "Policy wording, 3. Trip Delay",
+    },
+    {
+      ...steps[3],
+      step_id: 7,
+      kind: "read",
+      text: "Claims manual, 9. Repeat claims",
+    },
+  ];
+  vi.stubGlobal("fetch", vi.fn(fakeApi(routes)));
+  render(<App />);
+  const panel = within(
+    await screen.findByRole("region", { name: "What the agent read" }),
+  );
+  expect(panel.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "Policy wording, 3. Trip Delay",
+    "Claims manual, 9. Repeat claims",
+  ]);
+});

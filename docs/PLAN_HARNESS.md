@@ -130,10 +130,10 @@ The team can watch the run and see what the agent read.
 
 Success criteria:
 
-- [ ] vitest: the to-do list with each status, polling until the run finishes, and the summary; the claim page's reading list; both sets of instructions.
-- [ ] e2e: a to-do list written through the API shows on the queue page, and an update ticks an item off.
-- [ ] In the browser (Playwright MCP), light and dark: the to-do list, the reading list and the instructions match the brand.
-- [ ] `npm run check` passes.
+- [x] vitest: the to-do list with each status, polling until the run finishes, and the summary; the claim page's reading list; both sets of instructions.
+- [x] e2e: a to-do list written through the API shows on the queue page, and an update ticks an item off.
+- [x] In the browser (Playwright MCP), light and dark: the to-do list, the reading list and the instructions match the brand.
+- [x] `npm run check` passes.
 
 ## Phase 6: A live trial and the documents
 

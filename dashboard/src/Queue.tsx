@@ -3,8 +3,8 @@ import { label, money } from "./format";
 import { StatusBadge } from "./StatusBadge";
 import { useApi } from "./useApi";
 
-export function Queue() {
-  const claims = useApi(endpoints.queue);
+export function Queue({ refresh = 0 }: Readonly<{ refresh?: number }>) {
+  const claims = useApi(endpoints.queue, refresh);
   if (claims instanceof Error) return <p role="alert">{claims.message}</p>;
   if (!claims) return <p>Loading the queue</p>;
   return (
