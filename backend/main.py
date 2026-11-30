@@ -181,6 +181,61 @@ def get_policy_wording(conn: Db) -> dict[str, str]:
     return {"text": document(conn, "policy_wording")}
 
 
+Document = Literal["policy_wording", "claims_manual"]
+DOCUMENT_NAMES: dict[str, str] = {
+    "policy_wording": "Policy wording",
+    "claims_manual": "Claims manual",
+}
+SEARCH_LINE = 200
+
+
+def sections(conn: sqlite3.Connection, name: str) -> list[dict[str, str]]:
+    """Split a document into its numbered sections, such as "## 9. Repeat claims"."""
+    found = []
+    for part in document(conn, name).split("\n## ")[1:]:
+        heading, _, text = part.partition("\n")
+        number, _, title = heading.partition(". ")
+        found.append({"section": number, "title": title, "text": text.strip()})
+    return found
+
+
+@app.get("/api/documents/search/{text}", operation_id="search_documents")
+def search_documents(text: str, conn: Db) -> list[dict[str, str]]:
+    """Find the sections of the wording and the manual whose lines hold every word."""
+    words = text.lower().split()
+    hits = []
+    for name in DOCUMENT_NAMES:
+        for section in sections(conn, name):
+            for line in section["text"].splitlines():
+                if all(word in line.lower() for word in words):
+                    hits.append(
+                        {
+                            "document": name,
+                            "section": section["section"],
+                            "title": section["title"],
+                            "line": line.strip()[:SEARCH_LINE],
+                        }
+                    )
+    return hits
+
+
+@app.get("/api/documents/{document}/sections", operation_id="list_sections")
+def list_sections(document: Document, conn: Db) -> list[dict[str, str]]:
+    """List the numbered sections of the policy wording or the claims manual."""
+    return [
+        {"section": s["section"], "title": s["title"]} for s in sections(conn, document)
+    ]
+
+
+@app.get("/api/documents/{document}/sections/{section}", operation_id="read_section")
+def read_section(document: Document, section: str, conn: Db) -> dict[str, str]:
+    """Read one section of the policy wording or the claims manual."""
+    for s in sections(conn, document):
+        if s["section"] == section:
+            return {"document": document, **s}
+    raise HTTPException(404, f"Section {section} not found")
+
+
 @app.get("/api/handlers", operation_id="list_handlers")
 def list_handlers(conn: Db) -> list[dict[str, Any]]:
     """List the claims handlers who can sign off payouts."""
@@ -192,7 +247,7 @@ def list_handlers(conn: Db) -> list[dict[str, Any]]:
 
 
 class Step(BaseModel):
-    kind: Literal["model", "tool", "note"]
+    kind: Literal["model", "tool", "read", "note"]
     text: str
     seconds: float
     input_tokens: int

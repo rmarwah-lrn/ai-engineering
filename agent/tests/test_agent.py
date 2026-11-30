@@ -124,24 +124,19 @@ def test_records_a_timeline_of_model_and_tool_steps(implementation):
     main.run("CLM-1001", "t-1", stub(implementation, 420.0))
     steps = api.fetch("/claims/CLM-1001/steps")
     kinds = [s["kind"] for s in steps]
-    assert kinds == [
-        "model",
-        "tool",
-        "model",
-        "tool",
-        "tool",
-        "tool",
-        "model",
-        "tool",
-        "model",
-        "tool",
-        "model",
-        "note",
-    ]
+    # Tools asked for together can finish in any order, so count them.
+    assert kinds[0] == "model"
+    assert kinds[-1] == "note"
+    assert {k: kinds.count(k) for k in set(kinds)} == {
+        "model": 5,
+        "tool": 5,
+        "read": 1,
+        "note": 1,
+    }
     model_steps = [s for s in steps if s["kind"] == "model"]
     assert [s["text"] for s in model_steps][:2] == [
         "Asked for get_claim",
-        "Asked for get_policy, get_claim_history, get_policy_wording",
+        "Asked for get_policy, get_claim_history, read_section",
     ]
     assert all(
         s["input_tokens"] == 100 and s["output_tokens"] == 10 for s in model_steps
@@ -152,3 +147,11 @@ def test_records_a_timeline_of_model_and_tool_steps(implementation):
     assert all(s["seconds"] >= 0 for s in steps)
     tool_steps = [s for s in steps if s["kind"] == "tool"]
     assert all(s["input_tokens"] == 0 and s["cost"] == 0 for s in tool_steps)
+
+
+def test_reads_sections_instead_of_the_whole_wording(implementation, requests_made):
+    main.run("CLM-1001", "t-1", stub(implementation, 420.0))
+    reads = [s for s in api.fetch("/claims/CLM-1001/steps") if s["kind"] == "read"]
+    assert [s["text"] for s in reads] == ["Policy wording, 3. Trip Delay"]
+    assert "/api/documents/policy_wording/sections/3" in requests_made
+    assert "/api/policy-wording" not in requests_made

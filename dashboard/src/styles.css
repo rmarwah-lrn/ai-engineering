@@ -380,3 +380,8 @@ button:disabled {
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+.kind-read {
+  background: var(--sea-green);
+  color: var(--midnight);
+}

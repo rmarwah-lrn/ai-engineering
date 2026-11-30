@@ -84,7 +84,7 @@ export interface History {
 
 export interface Step {
   step_id: number;
-  kind: "model" | "tool" | "note";
+  kind: "model" | "tool" | "read" | "note";
   text: string;
   seconds: number;
   input_tokens: number;

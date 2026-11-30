@@ -103,3 +103,29 @@ def test_every_operation_has_an_id_and_a_one_line_docstring():
             assert operation["operationId"]
             assert operation["description"]
             assert "\n" not in operation["description"]
+
+
+def test_lists_the_sections_of_each_document(client):
+    manual = client.get("/api/documents/claims_manual/sections").json()
+    wording = client.get("/api/documents/policy_wording/sections").json()
+    assert len(manual) == 14
+    assert len(wording) == 12
+    assert manual[8] == {"section": "9", "title": "Repeat claims"}
+
+
+def test_reads_one_section(client):
+    section = client.get("/api/documents/claims_manual/sections/10").json()
+    assert section["title"] == "Meals without receipts"
+    assert section["text"].startswith("Customers stuck at an airport")
+    assert "## 11" not in section["text"]
+
+
+def test_an_unknown_section_or_document_is_refused(client):
+    assert client.get("/api/documents/claims_manual/sections/99").status_code == 404
+    assert client.get("/api/documents/evals/sections").status_code == 422
+
+
+def test_search_finds_the_section_on_wild_animals(client):
+    hits = client.get("/api/documents/search/wild animal").json()
+    assert {(h["document"], h["section"]) for h in hits} == {("claims_manual", "7")}
+    assert "Wild animals" in hits[0]["line"]

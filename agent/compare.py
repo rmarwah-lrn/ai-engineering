@@ -56,15 +56,10 @@ def dry_tools() -> DryTools:
         captured["paid"] = amount
         return json.dumps({"status": "paid", "amount": amount})
 
-    tools = [
-        get_claim,
-        api.get_policy,
-        api.get_claim_history,
-        api.get_policy_wording,
-        record_decision,
-        pay_claim,
-    ]
-    return tools, captured
+    dry: dict[str, Callable[..., str]] = {
+        t.__name__: t for t in (get_claim, record_decision, pay_claim)
+    }
+    return [dry.get(t.__name__, t) for t in api.TOOLS], captured
 
 
 def compare_claim(claim_id: str, impl: str, batch: str, llm: Any = None) -> dict:

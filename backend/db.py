@@ -84,6 +84,10 @@ CREATE TABLE IF NOT EXISTS comparisons (
 def upgrade(db: sqlite3.Connection) -> None:
     """Bring a database up to the current schema, keeping its data."""
     db.executescript(COMPARISONS)
+    db.execute(
+        "INSERT OR IGNORE INTO documents VALUES ('claims_manual', ?)",
+        ((DATA / "claims_manual.md").read_text(encoding="utf-8"),),
+    )
     existing = {row["name"] for row in db.execute("PRAGMA table_info(steps)")}
     for name, definition in STEP_COLUMNS.items():
         if name not in existing:

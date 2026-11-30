@@ -32,7 +32,7 @@ def turns(payout: float) -> list[dict[str, Any]]:
             "calls": [
                 ("get_policy", {"policy_id": "POL-2001"}),
                 ("get_claim_history", {"customer_id": "CUS-3001"}),
-                ("get_policy_wording", {}),
+                ("read_section", {"document": "policy_wording", "section": "3"}),
             ],
             "cost": 0.001,
         },

@@ -17,7 +17,7 @@ from agents.models.interface import Model
 from openai.types.responses import ResponseFunctionToolCall
 from openai.types.shared import Reasoning, ReasoningEffort
 
-from agent.usage import Job, OnStep, Outcome, Step, describe, model_call
+from agent.usage import Job, OnStep, Outcome, Step, model_call, tool_step
 
 set_tracing_disabled(True)
 
@@ -76,7 +76,7 @@ class StepRecorder(RunHooks[Any]):
         key = getattr(context, "tool_call_id", tool.name)
         seconds = time.perf_counter() - self.tools_started.pop(key)
         args = getattr(context, "tool_arguments", "")
-        self.on_step(Step("tool", describe(tool.name, args, result), seconds))
+        self.on_step(tool_step(tool.name, args, result, seconds))
 
 
 def run(

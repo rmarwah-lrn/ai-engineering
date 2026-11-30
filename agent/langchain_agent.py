@@ -11,7 +11,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.tools import tool
 
-from agent.usage import Job, OnStep, Outcome, Step, describe, model_call
+from agent.usage import Job, OnStep, Outcome, Step, model_call, tool_step
 
 
 def cost_of(message: AIMessage) -> float:
@@ -69,8 +69,7 @@ class StepRecorder(BaseCallbackHandler):
     def on_tool_end(self, output: Any, *, run_id: UUID, **kwargs: Any) -> None:
         seconds = time.perf_counter() - self.started.pop(run_id)
         name, args = self.tools.pop(run_id)
-        text = describe(name, args, getattr(output, "content", output))
-        self.on_step(Step("tool", text, seconds))
+        self.on_step(tool_step(name, args, getattr(output, "content", output), seconds))
 
 
 def run(job: Job, instructions: str, llm: BaseChatModel) -> Outcome:

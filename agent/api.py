@@ -1,5 +1,6 @@
 """The agent's view of UnderCover: the backend's API, with no agent framework."""
 
+from collections.abc import Callable
 from typing import Any, Literal
 
 import httpx
@@ -46,9 +47,22 @@ def get_claim_history(customer_id: str) -> str:
     return call("GET", f"/customers/{customer_id}/history").text
 
 
-def get_policy_wording() -> str:
-    """Get the policy wording, the contract that decisions follow."""
-    return fetch("/policy-wording")["text"]
+Document = Literal["policy_wording", "claims_manual"]
+
+
+def list_sections(document: Document) -> str:
+    """List the numbered sections of the policy wording or the claims manual."""
+    return call("GET", f"/documents/{document}/sections").text
+
+
+def search_documents(text: str) -> str:
+    """Find the sections of the wording and the manual that mention some words."""
+    return call("GET", f"/documents/search/{text}").text
+
+
+def read_section(document: Document, section: str) -> str:
+    """Read one section, by its number, of the policy wording or the claims manual."""
+    return call("GET", f"/documents/{document}/sections/{section}").text
 
 
 def record_decision(
@@ -78,11 +92,13 @@ def pay_claim(claim_id: str, amount: float) -> str:
     return call("POST", f"/claims/{claim_id}/payment", {"amount": amount}).text
 
 
-TOOLS = [
+TOOLS: list[Callable[..., str]] = [
     get_claim,
     get_policy,
     get_claim_history,
-    get_policy_wording,
+    list_sections,
+    search_documents,
+    read_section,
     record_decision,
     pay_claim,
 ]
