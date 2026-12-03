@@ -1,6 +1,6 @@
 # Status
 
-The claims pilot from `docs/PLAN.md` is built: all eleven phases. The agent's harness from `docs/PLAN_HARNESS.md` is built: all six phases. Durable state from `docs/PLAN_DURABLE.md` is in progress: phases 1 and 2, the claim agent as a LangGraph graph, the payout rules in the backend and tracing in Langfuse. A run capped at five claims on DeepSeek V4.1 Flash costs about a cent, for the claim agents and the queue agent together.
+The claims pilot from `docs/PLAN.md` is built: all eleven phases. The agent's harness from `docs/PLAN_HARNESS.md` is built: all six phases. Durable state from `docs/PLAN_DURABLE.md` is in progress: phases 1 to 3, the claim agent as a LangGraph graph, the payout rules in the backend, tracing in Langfuse and our records on Supabase. A run capped at five claims on DeepSeek V4.1 Flash costs about a cent, for the claim agents and the queue agent together.
 
 ## What's built
 

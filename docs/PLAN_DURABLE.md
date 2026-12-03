@@ -79,8 +79,8 @@ Success criteria:
 
 Success criteria:
 
-- [ ] pytest: every existing backend test passes on SQLite, unchanged, with no network.
-- [ ] `uv run -m backend.seed` with `DATABASE_URL` set seeds Supabase; the Supabase MCP server shows the tables in the `undercover` schema with 25 waiting claims.
+- [x] pytest: every existing backend test passes on SQLite, unchanged, with no network.
+- [x] `uv run -m backend.seed` with `DATABASE_URL` set seeds Supabase; the Supabase MCP server shows the tables in the `undercover` schema with 25 waiting claims. (`uv run --env-file .env -m backend.seed`. The Supabase MCP server isn't connected in this session, so I checked with read-only queries over `DATABASE_URL`: 11 tables in `undercover`, 25 waiting.)
 - [ ] With `npm run dev`, the dashboard shows the queue from Supabase, and `uv run -m agent CLM-1001` decides and pays it there.
 - [ ] `npm run check` passes with `.env` moved out of the way.
 

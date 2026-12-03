@@ -14,10 +14,7 @@ def snapshot() -> dict:
         "runs": "SELECT * FROM runs",
     }
     with db.connect() as conn:
-        return {
-            table: [dict(r) for r in conn.execute(sql)]
-            for table, sql in queries.items()
-        }
+        return {table: db.rows(conn, sql) for table, sql in queries.items()}
 
 
 def stubs(langchain_payout: float, openai_payout: float) -> dict:

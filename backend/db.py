@@ -1,16 +1,174 @@
-"""The UnderCover database: SQLite, seeded from data/."""
+"""The UnderCover database, seeded from data/: Postgres on Supabase when DATABASE_URL
+is in the environment, SQLite otherwise. SQLAlchemy Core runs the same queries on both.
+"""
 
 import json
 import os
-import sqlite3
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import (
+    Column,
+    Connection,
+    DateTime,
+    Engine,
+    Float,
+    ForeignKey,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    create_engine,
+    event,
+    func,
+    inspect,
+    text,
+)
+from sqlalchemy.pool import NullPool
+
 DATA = Path(__file__).parent.parent / "data"
 DEFAULT_DB = Path(__file__).parent / "undercover.db"
+SCHEMA_NAME = "undercover"
+# The free plan allows 15 connections through the session pooler, across every
+# process: the backend, the agent and the agent's service.
+POOL_SIZE = 2
+MAX_OVERFLOW = 2
 
+metadata = MetaData()
+
+
+def now_column(name: str, nullable: bool = False) -> Column[Any]:
+    """A time column, set by the database when nullable is False."""
+    default = None if nullable else func.current_timestamp()
+    return Column(name, DateTime, nullable=nullable, server_default=default)
+
+
+def zero(name: str, kind: Any) -> Column[Any]:
+    """A number column that starts at zero."""
+    return Column(name, kind, nullable=False, server_default=text("0"))
+
+
+Table(
+    "claims",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("data", Text, nullable=False),
+    zero("attempts", Integer),
+    Column("thread_id", Text),
+)
+Table(
+    "policies",
+    metadata,
+    Column("policy_id", Text, primary_key=True),
+    Column("data", Text, nullable=False),
+)
+Table(
+    "customers",
+    metadata,
+    Column("customer_id", Text, primary_key=True),
+    Column("data", Text, nullable=False),
+)
+Table(
+    "handlers",
+    metadata,
+    Column("handler_id", Text, primary_key=True),
+    Column("data", Text, nullable=False),
+)
+Table(
+    "documents",
+    metadata,
+    Column("name", Text, primary_key=True),
+    Column("content", Text, nullable=False),
+)
+Table(
+    "decisions",
+    metadata,
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("decision", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("reasons", Text, nullable=False),
+    Column("policy_section", Text, nullable=False),
+    Column("signed_off_by", Text, ForeignKey("handlers.handler_id")),
+    now_column("signed_off_at", nullable=True),
+    Column("paid_amount", Float),
+    now_column("paid_at", nullable=True),
+)
+Table(
+    "steps",
+    metadata,
+    Column("step_id", Integer, primary_key=True),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
+    Column("kind", Text, nullable=False, server_default="note"),
+    Column("text", Text, nullable=False),
+    zero("seconds", Float),
+    zero("input_tokens", Integer),
+    zero("output_tokens", Integer),
+    zero("cost", Float),
+    now_column("created_at"),
+)
+Table(
+    "runs",
+    metadata,
+    Column("run_id", Integer, primary_key=True),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
+    Column("implementation", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("seconds", Float, nullable=False),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    now_column("created_at"),
+)
+Table(
+    "comparisons",
+    metadata,
+    Column("comparison_id", Integer, primary_key=True),
+    Column("batch", Text, nullable=False),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
+    Column("implementation", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("decision", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("reasons", Text, nullable=False),
+    Column("policy_section", Text, nullable=False),
+    Column("seconds", Float, nullable=False),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("steps", Text, nullable=False),
+    now_column("created_at"),
+)
+Table(
+    "queue_runs",
+    metadata,
+    Column("run_id", Integer, primary_key=True),
+    Column("implementation", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("cap", Integer, nullable=False),
+    Column("status", Text, nullable=False, server_default="running"),
+    Column("summary", Text, nullable=False, server_default=""),
+    zero("input_tokens", Integer),
+    zero("output_tokens", Integer),
+    zero("cost", Float),
+    now_column("started_at"),
+    now_column("finished_at", nullable=True),
+)
+Table(
+    "todos",
+    metadata,
+    Column("run_id", Integer, ForeignKey("queue_runs.run_id"), primary_key=True),
+    Column("position", Integer, primary_key=True),
+    Column("claim_id", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("status", Text, nullable=False),
+)
+
+# The pilot's schema, the oldest a database can be. upgrade() brings it up to date.
 SCHEMA = """
 CREATE TABLE claims (
     claim_id TEXT PRIMARY KEY,
@@ -50,83 +208,121 @@ CREATE TABLE runs (
 );
 """
 
-# Added after the pilot. upgrade() adds them to a database made before then.
-STEP_COLUMNS = {
-    "kind": "TEXT NOT NULL DEFAULT 'note'",
-    "seconds": "REAL NOT NULL DEFAULT 0",
-    "input_tokens": "INTEGER NOT NULL DEFAULT 0",
-    "output_tokens": "INTEGER NOT NULL DEFAULT 0",
-    "cost": "REAL NOT NULL DEFAULT 0",
+# Columns added since the pilot, which upgrade() adds to an older database.
+LATER_COLUMNS = {
+    "steps": {
+        "kind": "TEXT NOT NULL DEFAULT 'note'",
+        "seconds": "FLOAT NOT NULL DEFAULT 0",
+        "input_tokens": "INTEGER NOT NULL DEFAULT 0",
+        "output_tokens": "INTEGER NOT NULL DEFAULT 0",
+        "cost": "FLOAT NOT NULL DEFAULT 0",
+    },
+    "claims": {"attempts": "INTEGER NOT NULL DEFAULT 0", "thread_id": "TEXT"},
+    "decisions": {"signed_off_at": "TIMESTAMP", "paid_at": "TIMESTAMP"},
 }
 
 
-LATER_TABLES = """
-CREATE TABLE IF NOT EXISTS comparisons (
-    comparison_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    batch TEXT NOT NULL,
-    claim_id TEXT NOT NULL REFERENCES claims (claim_id),
-    implementation TEXT NOT NULL,
-    model TEXT NOT NULL,
-    decision TEXT NOT NULL,
-    payout REAL NOT NULL,
-    reasons TEXT NOT NULL,
-    policy_section TEXT NOT NULL,
-    seconds REAL NOT NULL,
-    input_tokens INTEGER NOT NULL,
-    output_tokens INTEGER NOT NULL,
-    cost REAL NOT NULL,
-    steps TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS queue_runs (
-    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    implementation TEXT NOT NULL,
-    model TEXT NOT NULL,
-    cap INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'running',
-    summary TEXT NOT NULL DEFAULT '',
-    input_tokens INTEGER NOT NULL DEFAULT 0,
-    output_tokens INTEGER NOT NULL DEFAULT 0,
-    cost REAL NOT NULL DEFAULT 0,
-    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    finished_at TEXT
-);
-CREATE TABLE IF NOT EXISTS todos (
-    run_id INTEGER NOT NULL REFERENCES queue_runs,
-    position INTEGER NOT NULL,
-    claim_id TEXT NOT NULL,
-    text TEXT NOT NULL,
-    status TEXT NOT NULL,
-    PRIMARY KEY (run_id, position)
-);
-"""
+def path() -> Path:
+    """Return the SQLite file, from UNDERCOVER_DB or the default."""
+    return Path(os.getenv("UNDERCOVER_DB", DEFAULT_DB))
 
 
-CLAIM_COLUMNS = {"attempts": "INTEGER NOT NULL DEFAULT 0"}
+def url() -> str:
+    """Return the database to use: DATABASE_URL, or the SQLite file."""
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        return f"sqlite:///{path()}"
+    return database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 
-def add_columns(db: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
-    """Add the columns a table is missing."""
-    existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
-    for name, definition in columns.items():
-        if name not in existing:
-            db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
-
-
-def upgrade(db: sqlite3.Connection) -> None:
-    """Bring a database up to the current schema, keeping its data."""
-    add_columns(db, "steps", STEP_COLUMNS)
-    add_columns(db, "claims", CLAIM_COLUMNS)
-    db.executescript(LATER_TABLES)
-    db.execute(
-        "INSERT OR IGNORE INTO documents VALUES ('claims_manual', ?)",
-        ((DATA / "claims_manual.md").read_text(encoding="utf-8"),),
+@cache
+def engine_for(database_url: str) -> Engine:
+    """Make the engine for one database, once."""
+    if database_url.startswith("sqlite"):
+        # A connection for each request, as SQLite needs no pool.
+        engine = create_engine(
+            database_url,
+            poolclass=NullPool,
+            connect_args={"check_same_thread": False},
+        )
+        event.listen(engine, "connect", foreign_keys_on)
+        return engine
+    return create_engine(
+        database_url,
+        pool_size=POOL_SIZE,
+        max_overflow=MAX_OVERFLOW,
+        pool_pre_ping=True,
+        connect_args={"options": f"-c search_path={SCHEMA_NAME}"},
     )
 
 
-def path() -> Path:
-    """Return the database file, from UNDERCOVER_DB or the default."""
-    return Path(os.getenv("UNDERCOVER_DB", DEFAULT_DB))
+def foreign_keys_on(dbapi_connection: Any, _: Any) -> None:
+    """SQLite checks foreign keys only when asked."""
+    dbapi_connection.execute("PRAGMA foreign_keys = ON")
+
+
+def where() -> str:
+    """Say which database is in use, without its credentials."""
+    return "Supabase" if os.getenv("DATABASE_URL") else str(path())
+
+
+def engine() -> Engine:
+    """Return the engine for the configured database."""
+    return engine_for(url())
+
+
+@contextmanager
+def connect() -> Iterator[Connection]:
+    """Open a connection, commit on success and close it."""
+    with engine().connect() as conn:
+        yield conn
+        conn.commit()
+
+
+def rows(conn: Connection, sql: str, **params: Any) -> list[dict[str, Any]]:
+    """Run a query and return its rows."""
+    return [dict(row) for row in conn.execute(text(sql), params).mappings()]
+
+
+def row(conn: Connection, sql: str, **params: Any) -> dict[str, Any] | None:
+    """Run a query and return its first row, if any."""
+    found = conn.execute(text(sql), params).mappings().first()
+    return None if found is None else dict(found)
+
+
+def run(conn: Connection, sql: str, params: Any = None) -> None:
+    """Run a statement, once or for each set of parameters in a list."""
+    conn.execute(text(sql), params or {})
+
+
+def exists() -> bool:
+    """Whether the database has been seeded."""
+    with connect() as conn:
+        create_schema(conn)
+        return inspect(conn).has_table("claims")
+
+
+def create_schema(conn: Connection) -> None:
+    """On Postgres, our tables live in a schema of their own."""
+    if conn.dialect.name == "postgresql":
+        run(conn, f"CREATE SCHEMA IF NOT EXISTS {SCHEMA_NAME}")
+
+
+def upgrade(conn: Connection) -> None:
+    """Bring a database up to the current schema, keeping its data."""
+    metadata.create_all(conn)
+    inspector = inspect(conn)
+    for table, columns in LATER_COLUMNS.items():
+        existing = {column["name"] for column in inspector.get_columns(table)}
+        for name, definition in columns.items():
+            if name not in existing:
+                run(conn, f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+    run(
+        conn,
+        "INSERT INTO documents VALUES ('claims_manual', :content)"
+        " ON CONFLICT DO NOTHING",
+        {"content": (DATA / "claims_manual.md").read_text(encoding="utf-8")},
+    )
 
 
 def load(name: str) -> Any:
@@ -134,54 +330,47 @@ def load(name: str) -> Any:
     return json.loads((DATA / name).read_text(encoding="utf-8"))
 
 
+def records(items: list[dict[str, Any]], key: str) -> list[dict[str, str]]:
+    """Rows of a key and its JSON data."""
+    return [{"key": item[key], "data": json.dumps(item)} for item in items]
+
+
 def seed() -> None:
     """Rebuild the database from the files in data/, never data/evals/."""
-    path().unlink(missing_ok=True)
-    claims = load("claims.json")
-    policies = load("policies.json")
-    customers = load("customers.json")
-    handlers = load("handlers.json")
-    with connect() as db:
-        db.executescript(SCHEMA)
-        upgrade(db)
-        db.executemany(
+    with connect() as conn:
+        create_schema(conn)
+        metadata.drop_all(conn)
+        metadata.create_all(conn)
+        run(
+            conn,
             "INSERT INTO claims (claim_id, position, status, data)"
-            " VALUES (?, ?, 'waiting', ?)",
-            [(c["claim_id"], i, json.dumps(c)) for i, c in enumerate(claims)],
-        )
-        db.executemany(
-            "INSERT INTO policies VALUES (?, ?)",
-            [(p["policy_id"], json.dumps(p)) for p in policies],
-        )
-        db.executemany(
-            "INSERT INTO customers VALUES (?, ?)",
-            [(c["customer_id"], json.dumps(c)) for c in customers],
-        )
-        db.executemany(
-            "INSERT INTO handlers VALUES (?, ?)",
-            [(h["handler_id"], json.dumps(h)) for h in handlers],
-        )
-        db.executemany(
-            "INSERT INTO documents VALUES (?, ?)",
+            " VALUES (:claim_id, :position, 'waiting', :data)",
             [
-                ("plans", (DATA / "plans.json").read_text(encoding="utf-8")),
-                ("company", (DATA / "company.json").read_text(encoding="utf-8")),
-                (
-                    "policy_wording",
-                    (DATA / "policy_wording.md").read_text(encoding="utf-8"),
-                ),
+                {"claim_id": c["claim_id"], "position": i, "data": json.dumps(c)}
+                for i, c in enumerate(load("claims.json"))
             ],
         )
-
-
-@contextmanager
-def connect() -> Iterator[sqlite3.Connection]:
-    """Open the database, commit on success and close it.
-
-    FastAPI may open a request's connection in one thread and use it in another.
-    """
-    with closing(sqlite3.connect(path(), check_same_thread=False)) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
-        with db:
-            yield db
+        for table, key, name in (
+            ("policies", "policy_id", "policies.json"),
+            ("customers", "customer_id", "customers.json"),
+            ("handlers", "handler_id", "handlers.json"),
+        ):
+            run(
+                conn,
+                f"INSERT INTO {table} VALUES (:key, :data)",  # noqa: S608
+                records(load(name), key),
+            )
+        documents = {
+            "plans": "plans.json",
+            "company": "company.json",
+            "policy_wording": "policy_wording.md",
+            "claims_manual": "claims_manual.md",
+        }
+        run(
+            conn,
+            "INSERT INTO documents VALUES (:name, :content)",
+            [
+                {"name": name, "content": (DATA / file).read_text(encoding="utf-8")}
+                for name, file in documents.items()
+            ],
+        )
