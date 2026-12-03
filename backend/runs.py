@@ -79,3 +79,41 @@ def create_dispatch(new: NewRun, conn: Db) -> dict[str, int]:
 def get_dispatch(dispatch_id: int, conn: Db) -> dict[str, Any]:
     """Get a dispatch or an evaluation with its model cost and time."""
     return {**find_run(conn, dispatch_id), **totals(conn, dispatch_id)}
+
+
+class RunClaims(BaseModel):
+    claim_ids: list[str]
+
+
+@router.post("/api/dispatches/{dispatch_id}/claims", operation_id="record_run_claims")
+def record_run_claims(dispatch_id: int, claims: RunClaims, conn: Db) -> dict[str, str]:
+    """Record the claims a dispatch or evaluation works, in the order it chose."""
+    find_run(conn, dispatch_id)
+    if claims.claim_ids:
+        db.run(
+            conn,
+            "INSERT INTO dispatch_claims (dispatch_id, position, claim_id)"
+            " VALUES (:dispatch_id, :position, :claim_id)",
+            [
+                {"dispatch_id": dispatch_id, "position": i, "claim_id": claim_id}
+                for i, claim_id in enumerate(claims.claim_ids)
+            ],
+        )
+    return {"status": "recorded"}
+
+
+class RunEnd(BaseModel):
+    status: Literal["finished", "stopped"]
+
+
+@router.post("/api/dispatches/{dispatch_id}/finish", operation_id="finish_run")
+def finish_run(dispatch_id: int, end: RunEnd, conn: Db) -> dict[str, str]:
+    """Record that a dispatch or evaluation finished, or stopped partway."""
+    find_run(conn, dispatch_id)
+    db.run(
+        conn,
+        "UPDATE dispatches SET status = :status, finished_at = CURRENT_TIMESTAMP"
+        " WHERE dispatch_id = :id",
+        {"status": end.status, "id": dispatch_id},
+    )
+    return {"status": end.status}

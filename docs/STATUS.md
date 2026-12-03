@@ -14,12 +14,10 @@ The claims pilot from `docs/PLAN.md` is built: all eleven phases. The agent's ha
 - `npm run dev`: start the backend (port 8000, with `.env`, so on Supabase), the agent's service (port 8002) and the dashboard (http://localhost:5173)
 - `npm run check`: run every check
 - `uv run --env-file .env -m backend.seed`: rebuild Supabase from `data/`, clearing every decision; `uv run -m backend.seed` rebuilds the SQLite database
-- `uv run -m agent`: carry on with any claim left in progress, then one run of the queue agent over every waiting claim (the backend must be running)
-- `uv run -m agent --limit 5`: a run capped at five claims; the rest stay waiting
-- `uv run -m agent CLM-1001`: work one named claim, with the same recovery but no queue agent
+- `uv run -m agent CLM-1001`: carry on with any claim left in progress, then work one named claim (the backend must be running). The queue agent is gone: the whole queue is worked by a dispatch (`agent/dispatcher.py`, started from the dashboard from the swarm's phase 3)
 - `uv run -m agent.compare`: dry-run both implementations on every claim and show the result on the Compare page; `uv run -m agent.compare CLM-1001 CLM-1002` compares some
 
-`MODEL_NAME` in `.env` chooses the model, such as `openrouter/free`; the default is `deepseek/deepseek-v4.1-flash` with low reasoning effort. `AGENT_IMPL` chooses the implementation: `langchain` (the default) or `openai`, such as `AGENT_IMPL=openai uv run -m agent CLM-1002` (in PowerShell, set `$env:AGENT_IMPL="openai"` first).
+`MODEL_NAME` in `.env` chooses the model, such as `openrouter/free`; the default is `openai/gpt-6-luna` with low reasoning effort; another model runs with no reasoning effort, recorded as `none`. `AGENT_IMPL` chooses the implementation: `langchain` (the default) or `openai`, such as `AGENT_IMPL=openai uv run -m agent CLM-1002` (in PowerShell, set `$env:AGENT_IMPL="openai"` first).
 
 ## Not built yet
 

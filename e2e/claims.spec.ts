@@ -114,7 +114,7 @@ test("the instructions page shows the agent's instructions", async ({
   await page.getByRole("link", { name: "Instructions" }).click();
   await expect(
     page.getByRole("region", { name: "Running the queue" }),
-  ).toContainText("work_claim");
+  ).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "Working a claim" }),
   ).toContainText("read_section");

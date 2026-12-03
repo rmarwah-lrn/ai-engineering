@@ -37,6 +37,8 @@ SCHEMA_NAME = "undercover"
 # process: the backend, the agent and the agent's service.
 POOL_SIZE = 2
 MAX_OVERFLOW = 2
+# Requests wait for a free connection while a dispatch is busy, rather than fail.
+WAIT_SECONDS = 300
 
 metadata = MetaData()
 
@@ -142,6 +144,18 @@ Table(
     now_column("finished_at", nullable=True),
 )
 Table(
+    "dispatch_claims",
+    metadata,
+    Column(
+        "dispatch_id",
+        Integer,
+        ForeignKey("dispatches.dispatch_id"),
+        primary_key=True,
+    ),
+    Column("position", Integer, primary_key=True),
+    Column("claim_id", Text, nullable=False),
+)
+Table(
     "comparisons",
     metadata,
     Column("comparison_id", Integer, primary_key=True),
@@ -159,30 +173,6 @@ Table(
     Column("cost", Float, nullable=False),
     Column("steps", Text, nullable=False),
     now_column("created_at"),
-)
-Table(
-    "queue_runs",
-    metadata,
-    Column("run_id", Integer, primary_key=True),
-    Column("implementation", Text, nullable=False),
-    Column("model", Text, nullable=False),
-    Column("cap", Integer, nullable=False),
-    Column("status", Text, nullable=False, server_default="running"),
-    Column("summary", Text, nullable=False, server_default=""),
-    zero("input_tokens", Integer),
-    zero("output_tokens", Integer),
-    zero("cost", Float),
-    now_column("started_at"),
-    now_column("finished_at", nullable=True),
-)
-Table(
-    "todos",
-    metadata,
-    Column("run_id", Integer, ForeignKey("queue_runs.run_id"), primary_key=True),
-    Column("position", Integer, primary_key=True),
-    Column("claim_id", Text, nullable=False),
-    Column("text", Text, nullable=False),
-    Column("status", Text, nullable=False),
 )
 
 # The pilot's schema, the oldest a database can be. upgrade() brings it up to date.
@@ -273,6 +263,7 @@ def engine_for(database_url: str) -> Engine:
         database_url,
         pool_size=POOL_SIZE,
         max_overflow=MAX_OVERFLOW,
+        pool_timeout=WAIT_SECONDS,
         pool_pre_ping=True,
         connect_args={"options": f"-c search_path={SCHEMA_NAME}"},
     )
@@ -366,10 +357,15 @@ def records(items: list[dict[str, Any]], key: str) -> list[dict[str, str]]:
     return [{"key": item[key], "data": json.dumps(item)} for item in items]
 
 
+RETIRED_TABLES = ("todos", "queue_runs")
+
+
 def seed() -> None:
     """Rebuild the database from the files in data/, never data/evals/."""
     with connect() as conn:
         create_schema(conn)
+        for retired in RETIRED_TABLES:  # the queue agent's, before the dispatcher
+            run(conn, f"DROP TABLE IF EXISTS {retired}")
         metadata.drop_all(conn)
         metadata.create_all(conn)
         run(

@@ -8,18 +8,11 @@ export function Instructions() {
   if (!instructions) return <p>Loading the instructions</p>;
   return (
     <>
-      <section className="panel" aria-label="Running the queue">
-        <h2>Running the queue</h2>
-        <p className="section-ref">
-          Read only. The queue agent plans the run, keeps the to-do list and
-          hands each claim to the claim agent.
-        </p>
-        <pre className="instructions">{instructions.queue}</pre>
-      </section>
       <section className="panel" aria-label="Working a claim">
         <h2>Working a claim</h2>
         <p className="section-ref">
-          Read only. The claim agent works one claim from a clean start.
+          Read only. The dispatcher hands each claim to a claim agent of its
+          own, which works it with these instructions.
         </p>
         <pre className="instructions">{instructions.claim}</pre>
       </section>

@@ -6,6 +6,7 @@ from typing import Any
 from agents.items import ModelResponse
 from agents.models.interface import Model
 from agents.usage import Usage
+from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 from openai.types.responses import (
@@ -52,10 +53,21 @@ class ModelFailure(Exception):
     """What a stub model raises for a turn scripted as an error."""
 
 
+class RateLimited(ModelRateLimitError):
+    """What a stub model raises for a turn scripted as a rate limit."""
+
+
+def fail_if_scripted(turn: dict[str, Any]) -> None:
+    """Raise the error a turn is scripted to raise, if any."""
+    if "error" in turn:
+        raise ModelFailure(turn["error"])
+    if "rate_limit" in turn:
+        raise RateLimited("Error code: 429 - too many requests")
+
+
 def messages(script: list[dict[str, Any]]):
     for turn in script:
-        if "error" in turn:
-            raise ModelFailure(turn["error"])
+        fail_if_scripted(turn)
         if "stop" in turn:  # the agent is stopped, as by Ctrl-C or a restart
             raise KeyboardInterrupt
         yield AIMessage(
@@ -115,8 +127,7 @@ class OpenAIStub(Model):
 
     async def get_response(self, *args, **kwargs) -> ModelResponse:
         n, turn = next(self.turns)
-        if "error" in turn:
-            raise ModelFailure(turn["error"])
+        fail_if_scripted(turn)
         return self.response(n, turn)
 
     def stream_response(self, *args, **kwargs):

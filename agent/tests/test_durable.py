@@ -1,6 +1,5 @@
 import pytest
 
-from agent import __main__ as cli
 from agent import api, checkpoints, harness, main
 from agent.harness import Models
 from agent.tests.stubs import ModelFailure, scripted, stub, turns
@@ -18,18 +17,17 @@ def saved_messages(thread_id):
     return saved.checkpoint["channel_values"]["messages"]
 
 
-def test_a_claim_stopped_partway_carries_on_from_its_last_step(
-    requests_made, monkeypatch, capsys
-):
+def test_a_claim_stopped_partway_carries_on_from_its_last_step(requests_made):
     script = turns(420.0)
     with pytest.raises(KeyboardInterrupt):
         main.run("CLM-1001", scripted("langchain", [script[0], {"stop": True}]))
     claim = api.fetch("/claims/CLM-1001")
     assert (claim["status"], claim["attempts"]) == ("in_progress", 0)
 
-    monkeypatch.setattr(api, "waiting_claims", lambda: [])
-    cli.main([], Models(claim=lambda c: scripted("langchain", script[1:])))
-    assert "CLM-1001: approve $420.00." in capsys.readouterr().out
+    lines = harness.carry_on_all(
+        Models(claim=lambda c: scripted("langchain", script[1:]))
+    )
+    assert lines == ["CLM-1001: approve $420.00."]
     claim = api.fetch("/claims/CLM-1001")
     assert (claim["status"], claim["attempts"]) == ("decided", 0)
     assert claim["decision"]["paid_amount"] == 420.0
@@ -58,23 +56,6 @@ def test_a_fresh_start_clears_an_old_thread_of_the_same_name(requests_made):
     db.seed()  # a reseeded queue names its threads afresh
     main.run("CLM-1001", stub("langchain", 420.0))
     assert len(saved_messages("CLM-1001-attempt-1")) == 10
-
-
-def test_a_stopped_queue_run_is_finished_by_the_next_run(implementation):
-    stopped = api.send(
-        "/queue-runs", {"implementation": implementation, "model": "m", "cap": 5}
-    )["run_id"]
-    for claim in api.fetch("/claims"):
-        api.send(
-            f"/claims/{claim['claim_id']}/decision",
-            {"decision": "refer", "payout": 0, "reasons": "r", "policy_section": "s"},
-        )
-    queue = scripted(implementation, [{"text": "Nothing to do.", "cost": 0.0}])
-    result = harness.run_queue(5, Models(queue=lambda: queue))
-    assert result["run_id"] != stopped
-    assert result["status"] == "finished"
-    finished = harness.api.fetch("/queue-runs/latest")
-    assert finished["run_id"] == result["run_id"]
 
 
 def test_the_openai_implementation_releases_a_stopped_claim(implementation, capsys):

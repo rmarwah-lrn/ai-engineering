@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import Connection
 
 from backend import db, runs
@@ -349,30 +349,6 @@ class Comparison(BaseModel):
     steps: list[Step]
 
 
-class QueueRun(BaseModel):
-    implementation: str
-    model: str
-    cap: int = Field(ge=1)
-
-
-class Todo(BaseModel):
-    claim_id: str
-    text: str
-    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
-
-
-class Todos(BaseModel):
-    todos: list[Todo]
-
-
-class QueueRunEnd(BaseModel):
-    status: Literal["finished", "failed"]
-    summary: str
-    input_tokens: int
-    output_tokens: int
-    cost: float
-
-
 def status_of(conn: Connection, claim_id: str) -> str:
     """Return a claim's status, or raise 404."""
     row = db.row(
@@ -399,11 +375,8 @@ def approval_limit(conn: Connection) -> float:
 
 @app.get("/api/instructions", operation_id="get_instructions")
 def get_instructions() -> dict[str, str]:
-    """Get the instructions for the queue agent and for the claim agent."""
-    return {
-        agent: (INSTRUCTIONS / f"{agent}.md").read_text(encoding="utf-8")
-        for agent in ("queue", "claim")
-    }
+    """Get the claim agent's instructions."""
+    return {"claim": (INSTRUCTIONS / "claim.md").read_text(encoding="utf-8")}
 
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
@@ -616,72 +589,3 @@ def list_comparisons(conn: Db) -> list[dict[str, Any]]:
            ORDER BY c.position, k.implementation""",
     )
     return [{**row, "steps": json.loads(row["steps"])} for row in rows]
-
-
-def queue_run_exists(conn: Connection, run_id: int) -> None:
-    """Raise 404 for an unknown queue run."""
-    if db.row(conn, "SELECT 1 FROM queue_runs WHERE run_id = :id", id=run_id):
-        return
-    raise HTTPException(404, f"Queue run {run_id} not found")
-
-
-@app.post("/api/queue-runs", operation_id="start_queue_run")
-def start_queue_run(run: QueueRun, conn: Db) -> dict[str, int]:
-    """Start a run of the queue agent, capped at a number of claims."""
-    row = (
-        db.row(
-            conn,
-            "INSERT INTO queue_runs (implementation, model, cap)"
-            " VALUES (:implementation, :model, :cap) RETURNING run_id",
-            **run.model_dump(),
-        )
-        or {}
-    )
-    return {"run_id": row["run_id"]}
-
-
-@app.post("/api/queue-runs/{run_id}/todos", operation_id="write_todos")
-def write_todos(run_id: int, todos: Todos, conn: Db) -> dict[str, str]:
-    """Replace a queue run's to-do list with the agent's latest one."""
-    queue_run_exists(conn, run_id)
-    db.run(conn, "DELETE FROM todos WHERE run_id = :run_id", {"run_id": run_id})
-    if todos.todos:
-        db.run(
-            conn,
-            "INSERT INTO todos (run_id, position, claim_id, text, status)"
-            " VALUES (:run_id, :position, :claim_id, :text, :status)",
-            [
-                {"run_id": run_id, "position": i, **todo.model_dump()}
-                for i, todo in enumerate(todos.todos)
-            ],
-        )
-    return {"status": "recorded"}
-
-
-@app.post("/api/queue-runs/{run_id}/finish", operation_id="finish_queue_run")
-def finish_queue_run(run_id: int, end: QueueRunEnd, conn: Db) -> dict[str, str]:
-    """Record how a queue run ended: its summary for the handlers and its cost."""
-    queue_run_exists(conn, run_id)
-    db.run(
-        conn,
-        "UPDATE queue_runs SET status = :status, summary = :summary,"
-        " input_tokens = :input_tokens, output_tokens = :output_tokens, cost = :cost,"
-        " finished_at = CURRENT_TIMESTAMP WHERE run_id = :run_id",
-        {"run_id": run_id, **end.model_dump()},
-    )
-    return {"status": end.status}
-
-
-@app.get("/api/queue-runs/latest", operation_id="get_latest_queue_run")
-def get_latest_queue_run(conn: Db) -> dict[str, Any] | None:
-    """Get the latest queue run with its to-do list, or null before the first."""
-    run = db.row(conn, "SELECT * FROM queue_runs ORDER BY run_id DESC LIMIT 1")
-    if run is None:
-        return None
-    todos = db.rows(
-        conn,
-        "SELECT claim_id, text, status FROM todos WHERE run_id = :run_id"
-        " ORDER BY position",
-        run_id=run["run_id"],
-    )
-    return {**run, "todos": todos}

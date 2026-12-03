@@ -183,15 +183,14 @@ def test_a_second_payment_returns_the_claim_and_pays_nothing_more(client):
     assert wrong.status_code == 409
 
 
-def test_instructions_for_both_agents(client):
+def test_the_claim_agents_instructions(client):
     instructions = client.get("/api/instructions").json()
     assert instructions["claim"] == (INSTRUCTIONS / "claim.md").read_text(
         encoding="utf-8"
     )
     assert "record_decision" in instructions["claim"]
     assert "read_section" in instructions["claim"]
-    assert "work_claim" in instructions["queue"]
-    assert "write_todos" in instructions["queue"]
+    assert set(instructions) == {"claim"}
 
 
 def test_runs_are_recorded(client):
@@ -436,52 +435,51 @@ def test_startup_adds_attempts_to_an_older_database(tmp_path, monkeypatch):
         assert client.post(f"{CLAIM}/release").json()["attempts"] == 1
 
 
-def start_run(client, cap=5):
-    body = {"implementation": "langchain", "model": "m", "cap": cap}
-    return client.post("/api/queue-runs", json=body).json()["run_id"]
-
-
-def todo(claim_id, status="to_do"):
-    return {"claim_id": claim_id, "text": f"Decide {claim_id}", "status": status}
-
-
-def test_no_queue_run_yet(client):
-    assert client.get("/api/queue-runs/latest").json() is None
-
-
-def test_the_latest_run_keeps_its_latest_to_do_list(client):
-    old = start_run(client)
-    client.post(f"/api/queue-runs/{old}/todos", json={"todos": [todo("CLM-1009")]})
-    run_id = start_run(client, cap=2)
-    first = [todo("CLM-1002"), todo("CLM-1001")]
-    client.post(f"/api/queue-runs/{run_id}/todos", json={"todos": first})
-    update = [todo("CLM-1002", "done"), todo("CLM-1001", "in_progress")]
-    client.post(f"/api/queue-runs/{run_id}/todos", json={"todos": update})
-    latest = client.get("/api/queue-runs/latest").json()
-    assert (latest["run_id"], latest["cap"], latest["status"]) == (run_id, 2, "running")
-    assert latest["todos"] == update
-
-
-def test_finishing_a_run_records_its_summary_and_cost(client):
-    run_id = start_run(client)
-    end = {
-        "status": "finished",
-        "summary": "Five claims decided.",
-        "input_tokens": 900,
-        "output_tokens": 80,
-        "cost": 0.002,
+def new_run(client, n=3, **changes):
+    body = {
+        "kind": "dispatch",
+        "n": n,
+        "model": "openai/gpt-6-luna",
+        "reasoning_effort": "low",
+        "evaluation_set": None,
+        "tiny": False,
+        **changes,
     }
-    client.post(f"/api/queue-runs/{run_id}/finish", json=end)
-    latest = client.get("/api/queue-runs/latest").json()
-    assert {k: latest[k] for k in end} == end
-    assert latest["finished_at"]
+    return client.post("/api/dispatches", json=body)
 
 
-def test_bad_to_do_lists_and_runs_are_refused(client):
-    run_id = start_run(client)
-    bad = {"todos": [todo("CLM-1001", "maybe")]}
-    assert client.post(f"/api/queue-runs/{run_id}/todos", json=bad).status_code == 422
-    good = {"todos": [todo("CLM-1001")]}
-    assert client.post("/api/queue-runs/99/todos", json=good).status_code == 404
-    body = {"implementation": "langchain", "model": "m", "cap": 0}
-    assert client.post("/api/queue-runs", json=body).status_code == 422
+def test_a_dispatch_keeps_its_claims_and_how_it_ended(client):
+    dispatch_id = new_run(client).json()["dispatch_id"]
+    claims = {"claim_ids": ["CLM-1002", "CLM-1001"]}
+    path = f"/api/dispatches/{dispatch_id}"
+    assert client.post(f"{path}/claims", json=claims).status_code == 200
+    run = client.get(path).json()
+    assert (run["kind"], run["n"], run["status"]) == ("dispatch", 3, "running")
+    assert run["finished_at"] is None
+    assert client.post(f"{path}/finish", json={"status": "stopped"}).json() == {
+        "status": "stopped"
+    }
+    run = client.get(path).json()
+    assert (run["status"], bool(run["finished_at"])) == ("stopped", True)
+
+
+def test_bad_runs_are_refused(client):
+    assert new_run(client, n=0).status_code == 422
+    assert new_run(client, n=26).status_code == 422
+    assert new_run(client, kind="queue").status_code == 422
+    claims = {"claim_ids": ["CLM-1001"]}
+    assert client.post("/api/dispatches/99/claims", json=claims).status_code == 404
+    finish = {"status": "finished"}
+    assert client.post("/api/dispatches/99/finish", json=finish).status_code == 404
+
+
+def test_seeding_drops_the_queue_agents_old_tables(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "old.db"))
+    with sqlite3.connect(db.path()) as conn:
+        conn.executescript(db.SCHEMA)
+        conn.execute("CREATE TABLE queue_runs (run_id INTEGER PRIMARY KEY)")
+        conn.execute("CREATE TABLE todos (run_id INTEGER REFERENCES queue_runs)")
+    db.seed()
+    with sqlite3.connect(db.path()) as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+    assert not tables & {"todos", "queue_runs"}

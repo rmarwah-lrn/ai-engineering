@@ -131,29 +131,6 @@ export interface Comparison {
   created_at: string;
 }
 
-export type TodoStatus = "to_do" | "in_progress" | "done" | "left_for_handler";
-
-export interface Todo {
-  claim_id: string;
-  text: string;
-  status: TodoStatus;
-}
-
-export interface QueueRun {
-  run_id: number;
-  implementation: string;
-  model: string;
-  cap: number;
-  status: "running" | "finished" | "failed";
-  summary: string;
-  input_tokens: number;
-  output_tokens: number;
-  cost: number;
-  started_at: string;
-  finished_at: string | null;
-  todos: Todo[];
-}
-
 export interface Handler {
   handler_id: string;
   name: string;
@@ -172,14 +149,13 @@ function endpoint<T>(path: string): Endpoint<T> {
 export const endpoints = {
   queue: endpoint<QueueEntry[]>("/claims"),
   summary: endpoint<Summary>("/summary"),
-  latestRun: endpoint<QueueRun | null>("/queue-runs/latest"),
   comparisons: endpoint<Comparison[]>("/comparisons"),
   claim: (id: string) => endpoint<Claim>(`/claims/${id}`),
   steps: (id: string) => endpoint<Step[]>(`/claims/${id}/steps`),
   policy: (id: string) => endpoint<Policy>(`/policies/${id}`),
   history: (id: string) => endpoint<History>(`/customers/${id}/history`),
   handlers: endpoint<Handler[]>("/handlers"),
-  instructions: endpoint<{ queue: string; claim: string }>("/instructions"),
+  instructions: endpoint<{ claim: string }>("/instructions"),
 };
 
 export async function get<T>({ path }: Endpoint<T>): Promise<T> {

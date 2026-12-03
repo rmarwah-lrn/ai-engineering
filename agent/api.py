@@ -173,14 +173,9 @@ def pay(claim_id: str) -> str:
     return call("POST", f"/claims/{claim_id}/payment", {"amount": payout}).text
 
 
-def get_instructions(agent: Literal["queue", "claim"]) -> str:
-    """Get the queue agent's or the claim agent's instructions from the backend."""
+def get_instructions(agent: Literal["claim"]) -> str:
+    """Get the claim agent's instructions from the backend."""
     return fetch("/instructions")[agent]
-
-
-def waiting_claims() -> list[str]:
-    """Return the ids of the waiting claims, in queue order."""
-    return [c["claim_id"] for c in fetch("/claims") if c["status"] == "waiting"]
 
 
 def start_claim(claim_id: str) -> None:

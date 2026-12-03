@@ -5,8 +5,10 @@ import time
 from dataclasses import asdict
 from typing import Any, Literal
 
+import openai
 from agents import OpenAIChatCompletionsModel
 from dotenv import load_dotenv
+from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_openai import ChatOpenAI
 from langgraph.types import Command
 from openai import AsyncOpenAI
@@ -21,6 +23,14 @@ load_dotenv(override=True)
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
 IMPLEMENTATIONS = ("langchain", "openai")
+# A rate limit or a timeout that outlasts the client's own retries. LangChain's
+# errors for LangChain, the OpenAI SDK's for the Agents SDK.
+RETRYABLE: tuple[type[Exception], ...] = (
+    ModelRateLimitError,
+    ModelTimeoutError,
+    openai.RateLimitError,
+    openai.APITimeoutError,
+)
 # The OpenAI client backs off up to 8 seconds between retries, so 10 retries
 # outlast OpenRouter's per-minute rate limits.
 MAX_RETRIES = 10
@@ -140,6 +150,15 @@ def stopped(error: Exception) -> Step:
     return Step("note", f"Stopped: {type(error).__name__}: {str(error)[:300]}")
 
 
+def paused(error: Exception) -> Step:
+    """Describe a rate limit or timeout that leaves the claim to carry on."""
+    return Step(
+        "note",
+        f"Paused: {type(error).__name__}: {str(error)[:300]}."
+        " It carries on from its last step.",
+    )
+
+
 def thread_of(claim: dict[str, Any]) -> str:
     """Each attempt at a claim has its own thread, kept across a restart."""
     return f"{claim['claim_id']}-attempt-{claim['attempts'] + 1}"
@@ -220,8 +239,9 @@ def attempt(recorder: Recorder, thread_id: str, llm: Any, start: Start) -> str:
     """Run the claim agent on one claim, record its steps, time, tokens and cost,
     and return its reply. The run is recorded whether or not it fails.
 
-    A run that fails, or ends without a decision, counts a failed attempt. A run
-    that is stopped, such as by Ctrl-C, leaves the claim in progress to carry on.
+    A run that fails, or ends without a decision, counts a failed attempt. A rate
+    limit or a timeout, or a stop such as Ctrl-C, leaves the claim in progress to
+    carry on from its last saved step, as the same attempt.
     """
     impl = implementation()
     claim_id = recorder.claim_id
@@ -236,6 +256,10 @@ def attempt(recorder: Recorder, thread_id: str, llm: Any, start: Start) -> str:
     )
     try:
         outcome = work(job, impl, llm, API_CLAIMS, start)
+    except RETRYABLE as error:
+        recorder(paused(error))
+        recorder.record_run(impl, time.perf_counter() - started)
+        raise
     except Exception as error:
         recorder(stopped(error))
         recorder.record_run(impl, time.perf_counter() - started)

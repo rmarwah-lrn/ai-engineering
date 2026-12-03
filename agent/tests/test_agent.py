@@ -1,7 +1,7 @@
 import pytest
 
 from agent import __main__ as cli
-from agent import api, main
+from agent import api, harness, main
 from agent.harness import Models
 from agent.tests.stubs import stub
 
@@ -52,17 +52,6 @@ def test_command_line_works_a_named_claim(implementation, capsys):
         f"({implementation}, {main.DEFAULT_MODEL})",
         "CLM-1001: approve $420.00.",
     ]
-
-
-def test_command_line_with_nothing_waiting(requests_made, monkeypatch, capsys):
-    monkeypatch.setattr(api, "waiting_claims", lambda: [])
-    cli.main([])
-    assert capsys.readouterr().out.splitlines()[-1] == "No waiting claims."
-
-
-def test_waiting_claims_in_queue_order(requests_made):
-    api.send("/claims/CLM-1001/start")
-    assert api.waiting_claims()[:2] == ["CLM-1002", "CLM-1003"]
 
 
 def test_models(monkeypatch):
@@ -152,13 +141,11 @@ def test_reads_sections_instead_of_the_whole_wording(implementation, requests_ma
     assert "/api/policy-wording" not in requests_made
 
 
-def test_a_claim_left_in_progress_is_released_when_the_next_run_starts(
-    requests_made, monkeypatch, capsys
-):
-    api.start_claim("CLM-1002")  # a run that was killed partway
-    monkeypatch.setattr(api, "waiting_claims", lambda: [])
-    cli.main([])
-    assert "CLM-1002: released" in capsys.readouterr().out
+def test_a_claim_left_in_progress_with_no_saved_thread_is_released(requests_made):
+    api.start_claim("CLM-1002")  # a run that was killed before its first step
+    assert harness.carry_on_all(Models()) == [
+        "CLM-1002: released, a run stopped while working on it."
+    ]
     claim = api.fetch("/claims/CLM-1002")
     assert (claim["status"], claim["attempts"]) == ("waiting", 1)
     steps = api.fetch("/claims/CLM-1002/steps")

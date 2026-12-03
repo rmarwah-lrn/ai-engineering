@@ -89,14 +89,22 @@ Notes: a failed attempt now records its run too, with the tokens and cost of the
 
 Success criteria, all pytest on stub models:
 
-- [ ] A dispatch at N=3 works every waiting claim, oldest submitted first, and never more than 3 at once (the stubs record when each claim starts and ends).
-- [ ] Claims left in progress are carried on first, as the same attempts.
-- [ ] A claim that hits a rate limit carries on from its last step as the same attempt, with one decision.
-- [ ] A claim still hitting rate limits after its retries stays in progress with a note, and the dispatch finishes the others.
-- [ ] A claim that fails with another error goes back and is tried once more in the same dispatch; failing twice, it is left for a handler.
-- [ ] Two claim runs at once each get their own saver.
-- [ ] `uv run -m agent CLM-1001` still works one claim; `uv run -m agent` with no claim id says to start a dispatch from the dashboard.
-- [ ] `npm run check` passes.
+- [x] A dispatch at N=3 works every waiting claim, oldest submitted first, and never more than 3 at once (the stubs record when each claim starts and ends).
+- [x] Claims left in progress are carried on first, as the same attempts.
+- [x] A claim that hits a rate limit carries on from its last step as the same attempt, with one decision.
+- [x] A claim still hitting rate limits after its retries stays in progress with a note, and the dispatch finishes the others.
+- [x] A claim that fails with another error goes back and is tried once more in the same dispatch; failing twice, it is left for a handler.
+- [x] Two claim runs at once each get their own saver.
+- [x] `uv run -m agent CLM-1001` still works one claim; `uv run -m agent` with no claim id says to start a dispatch from the dashboard.
+- [x] `npm run check` passes.
+
+Notes:
+- LangGraph 1.2.12 calls a node's `error_handler` when the node runs alone, but when several `Send`s run at once the error still stops the whole graph (checked on a toy graph). So each claim's retries run in a one-node worker graph that carries the `RetryPolicy` and the `error_handler`, which the dispatcher's `work_claim` node invokes. The dispatcher itself is the lab's graph.
+- `harness.work(claim_id, dispatch_id, models)` takes the source of the claim agent's model too, so tests can give it a stub.
+- The retries wait 20 then 40 seconds: `ChatOpenAI` has already retried a rate limit ten times before the dispatcher sees it. `RETRYABLE` also holds the OpenAI SDK's rate-limit and timeout errors, for `AGENT_IMPL=openai`; that implementation saves no progress, so its retry is released and starts afresh, counting an attempt.
+- The order is by `submitted_on`, which isn't the queue's order (CLM-1003 was submitted before CLM-1002).
+- Pools now wait up to five minutes for a connection, and the checkpointer's pool holds up to 4 (it was 2).
+- The queue page shows the summary and the queue until phase 3 adds the run panel.
 
 ## Phase 3: Starting a dispatch from the dashboard
 

@@ -1,8 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import __main__ as cli
-from agent import api, checkpoints, main, service
+from agent import api, checkpoints, harness, main, service
 from agent.harness import Models
 from agent.tests.stubs import stub
 from backend import main as backend
@@ -57,16 +56,13 @@ def test_a_sign_off_resumes_the_claim_and_pays_it_once(agent_service):
     assert steps().count("Asked for get_claim") == 1
 
 
-def test_a_sign_off_while_the_agent_is_away_is_paid_by_its_next_run(
-    requests_made, monkeypatch, capsys
-):
+def test_a_sign_off_while_the_agent_is_away_is_paid_by_its_next_run(requests_made):
     held_claim()
     sign_off()  # the agent's service can't be reached
     claim = api.fetch("/claims/CLM-1001")
     assert (claim["status"], claim["decision"]["paid_amount"]) == ("in_progress", None)
-    monkeypatch.setattr(api, "waiting_claims", lambda: [])
-    cli.main([], Models(claim=lambda c: stub("langchain", 0)))
-    assert "CLM-1001: approve $1,250.00." in capsys.readouterr().out
+    line = harness.work("CLM-1001", 1, Models(claim=lambda c: stub("langchain", 0)))
+    assert line == "CLM-1001: approve $1,250.00."
     claim = api.fetch("/claims/CLM-1001")
     assert (claim["status"], claim["decision"]["paid_amount"]) == ("decided", 1250.0)
 
