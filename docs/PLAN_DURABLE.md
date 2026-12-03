@@ -60,15 +60,15 @@ Success criteria:
 - The rules from `labs/week2day1_payout.py` move into the backend as `backend/payout.py`, with the approval limit from `data/company.json` rather than a constant.
 - A new operation, `calculate_payout` (`POST /api/claims/{claim_id}/payout`): the benefit, the lines and anything paid by others in; the calculation, the payout and whether it needs a sign-off out. No optional inputs: the request names every field.
 - The claim agent gets a `calculate_payout` tool over it, and its instructions say to use it for every approval.
-- Langfuse: the graph and the queue agent run with Langfuse's LangChain callback, as in `labs/week2day1.ipynb`. Each claim's work goes in one session named after the claim and its thread, such as `CLM-1003 / CLM-1003-attempt`, so work that carries on after a pause (Phase 5) joins the same session. With no Langfuse keys in the environment, nothing is traced and nothing fails.
+- Langfuse: the graph and the queue agent run with Langfuse's LangChain callback, as in `labs/week2day1.ipynb`. Each claim's work goes in one session named after its thread, which holds the claim id, such as `CLM-1003-attempt-1` (a `/` in the name breaks Langfuse's session links), tagged with the claim id, so work that carries on after a pause (Phase 5) joins the same session. With no Langfuse keys in the environment, nothing is traced and nothing fails.
 
 Success criteria:
 
-- [ ] pytest: the payout operation reproduces the lab's worked examples (a lost suitcase with per-item limits, a trip delay with meals without receipts, a payout over the limit flagged for sign-off), and rejects an unknown benefit with 422.
-- [ ] pytest, on a stub model: the claim agent calls `calculate_payout` before an approval, and the step is recorded.
-- [ ] pytest: with the Langfuse keys removed, the agent runs and traces nothing.
-- [ ] Live, on one claim: Langfuse's API shows one session for the claim, with the graph's model and tool calls in it.
-- [ ] `npm run check` passes.
+- [x] pytest: the payout operation reproduces the lab's worked examples (a lost suitcase with per-item limits, a trip delay with meals without receipts, a payout over the limit flagged for sign-off), and rejects an unknown benefit with 422.
+- [x] pytest, on a stub model: the claim agent calls `calculate_payout` before an approval, and the step is recorded.
+- [x] pytest: with the Langfuse keys removed, the agent runs and traces nothing.
+- [x] Live, on one claim: Langfuse's API shows one session for the claim, with the graph's model and tool calls in it. (CLM-1013: one trace, 41 observations, read through the v2 observations API, since Langfuse Cloud retired the v3 traces API on 2026-11-16.)
+- [x] `npm run check` passes.
 
 ## Phase 3: Our records on Supabase
 

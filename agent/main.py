@@ -11,7 +11,7 @@ from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 
-from agent import api, claim_graph, langchain_agent, openai_agent
+from agent import api, claim_graph, langchain_agent, openai_agent, tracing
 from agent.claim_graph import Claims
 from agent.usage import Job, Outcome, Step, describe
 
@@ -92,7 +92,13 @@ def work(job: Job, claim_id: str, impl: str, llm: Any, claims: Claims) -> Outcom
         pay_if_due(job, claim_id, claims)
         return outcome
     graph = claim_graph.build(llm or model(), instructions, job, claims)
-    return claim_graph.run(graph, job, claim_graph.start(job, claim_id), [], {})
+    return claim_graph.run(
+        graph,
+        job,
+        claim_graph.start(job, claim_id),
+        tracing.callbacks(),
+        tracing.claim_session(claim_id, job.thread_id),
+    )
 
 
 API_CLAIMS = Claims(read=api.read_claim, pay=api.pay)

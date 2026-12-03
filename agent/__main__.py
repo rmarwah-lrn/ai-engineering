@@ -3,7 +3,7 @@ or named claims: uv run -m agent CLM-1001"""
 
 import argparse
 
-from agent import api, harness
+from agent import api, harness, tracing
 from agent.main import implementation, model_name
 
 
@@ -37,4 +37,7 @@ def main(args: list[str], models: harness.Models | None = None) -> None:
 if __name__ == "__main__":
     import sys
 
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    finally:
+        tracing.flush()

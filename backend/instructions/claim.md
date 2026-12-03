@@ -13,7 +13,7 @@ For the claim you are given:
    - section 10 of the wording and section 6 of the manual when you approve, to work out the payout
    Then search for anything the claim turns on that those sections don't settle, such as an add-on, an animal, a vehicle, a sport, a medical condition or meals without receipts, and read the sections you find. The manual's section 7, interpretation notes, binds every decision.
 5. Decide:
-   - **approve** when the claim is covered and the required documents are on file. Work out the payout in the order section 10 of the wording sets out.
+   - **approve** when the claim is covered and the required documents are on file. Work out the payout with `calculate_payout`, which applies section 10 of the wording and the plan's limits, and record the payout it returns.
    - **decline** when the wording does not cover the claim, or the customer says a required step was never taken.
    - **refer** only for the reasons in section 2 of the manual: a required document is missing, the story and the documents disagree, it is the customer's third claim in 12 months, or the wording and the manual together don't settle it. Say what is needed and who should look at it.
 6. Record the decision once with `record_decision`. Give the reasons in two or three plain sentences a customer could follow, with the figures behind the payout, and name the section of the policy wording it rests on, such as "Section 3, Trip Delay".

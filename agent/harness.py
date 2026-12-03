@@ -4,6 +4,7 @@ Our code, not the model, enforces the cap, puts failed claims right and checks t
 no waiting claim within the cap is missed before the run finishes.
 """
 
+import contextvars
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -74,7 +75,11 @@ class QueueRun:
                 f"The cap of {self.cap} claims is reached, so {claim_id} stays waiting."
             )
         self.started.add(claim_id)
-        line = work_one(claim_id, self.models.claim(claim_id))
+        # A fresh context, so the claim's trace is its own and not part of the
+        # queue agent's.
+        line = contextvars.Context().run(
+            work_one, claim_id, self.models.claim(claim_id)
+        )
         print(line)
         return line
 
@@ -90,7 +95,14 @@ class QueueRun:
     def run_agent(self, prompt: str, check: int) -> None:
         """Run the queue agent once and add up its usage."""
         tools = [self.list_waiting_claims, self.write_todos, self.work_claim]
-        job = Job(prompt, f"queue-{self.run_id}-{check}", tools, ignore, QUEUE_TURNS)
+        job = Job(
+            prompt,
+            f"queue-{self.run_id}-{check}",
+            tools,
+            ignore,
+            QUEUE_TURNS,
+            f"queue run {self.run_id}",
+        )
         outcome = main.execute(
             job,
             main.implementation(),

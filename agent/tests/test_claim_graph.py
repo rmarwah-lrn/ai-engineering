@@ -68,3 +68,33 @@ def test_an_unknown_tool_is_reported_to_the_model(requests_made):
         "pay_claim({'claim_id': 'CLM-1001'}) -> There is no tool called pay_claim."
         in steps()
     )
+
+
+def test_calculates_the_payout_before_an_approval(implementation):
+    hotel = {
+        "description": "Hotel",
+        "amount": 410,
+        "quantity": 1,
+        "kind": "hotel",
+        "nights": 1,
+        "hours": 0,
+    }
+    args = {
+        "claim_id": "CLM-1001",
+        "benefit": "trip_delay",
+        "lines": [hotel],
+        "paid_by_others": 0,
+    }
+    script = [
+        {"calls": [("calculate_payout", args)], "cost": 0.001},
+        decide("approve", 350.0),
+        reply(),
+    ]
+    main.run("CLM-1001", scripted(implementation, script))
+    texts = steps()
+    (calculated,) = [s for s in texts if s.startswith("calculate_payout(")]
+    assert '"payout":350.0' in calculated
+    assert texts.index(calculated) < next(
+        i for i, s in enumerate(texts) if s.startswith("record_decision(")
+    )
+    assert api.fetch("/claims/CLM-1001")["decision"]["paid_amount"] == 350.0

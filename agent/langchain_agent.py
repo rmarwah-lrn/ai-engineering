@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.tools import tool
 
+from agent import tracing
 from agent.usage import Job, OnStep, Outcome, Step, model_call, tool_step
 
 
@@ -81,7 +82,8 @@ def run(job: Job, instructions: str, llm: BaseChatModel) -> Outcome:
         {"messages": [{"role": "user", "content": job.prompt}]},
         config={
             "configurable": {"thread_id": job.thread_id},
-            "callbacks": [StepRecorder(job.on_step)],
+            "callbacks": [StepRecorder(job.on_step), *tracing.callbacks()],
+            "metadata": tracing.session(job.session) if job.session else {},
             # Each turn is a model step and a tools step.
             "recursion_limit": 2 * job.max_turns + 1,
         },

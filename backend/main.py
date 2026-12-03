@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from backend import db
+from backend.payout import Benefit, Line, Payout, Rules
 
 
 @asynccontextmanager
@@ -264,6 +265,12 @@ class Decision(BaseModel):
     policy_section: str
 
 
+class PayoutRequest(BaseModel):
+    benefit: Benefit
+    lines: list[Line]
+    paid_by_others: float
+
+
 class Payment(BaseModel):
     amount: float
 
@@ -432,6 +439,17 @@ def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, st
         }
     set_status(conn, claim_id, "decided")
     return {"status": "decided"}
+
+
+@app.post("/api/claims/{claim_id}/payout", operation_id="calculate_payout")
+def calculate_payout(claim_id: str, request: PayoutRequest, conn: Db) -> Payout:
+    """Work out the payout on an approved claim with our payout rules."""
+    claim = find(conn, "claims", "claim_id", claim_id)
+    policy = find(conn, "policies", "policy_id", claim["policy_id"])
+    rules = Rules(json.loads(document(conn, "plans")), approval_limit(conn))
+    return rules.work_out(
+        policy, request.benefit, request.lines, request.paid_by_others
+    )
 
 
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")

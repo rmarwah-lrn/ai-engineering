@@ -7,9 +7,16 @@ from backend.main import app
 
 
 @pytest.fixture(autouse=True)
-def no_real_model(monkeypatch):
-    """Tests never call a model: without a key, a real model fails at once."""
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+def offline(monkeypatch):
+    """Tests never call a model, Langfuse or Supabase: without their keys, a real
+    model fails at once, nothing is traced and the database is SQLite."""
+    for key in (
+        "OPENROUTER_API_KEY",
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "DATABASE_URL",
+    ):
+        monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture

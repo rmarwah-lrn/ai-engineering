@@ -33,6 +33,7 @@ class Job:
     tools: list[Callable[..., str]]
     on_step: OnStep
     max_turns: int = CLAIM_TURNS
+    session: str = ""
 
 
 @dataclass
