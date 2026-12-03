@@ -142,28 +142,42 @@ def get_queue_summary(conn: Db) -> dict[str, Any]:
     }
 
 
+DECISION_COLUMNS = (
+    "claim_id",
+    "decision",
+    "payout",
+    "reasons",
+    "policy_section",
+    "signed_off_by",
+    "signed_off_at",
+    "paid_amount",
+    "paid_at",
+)
+
+
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     """Get one claim in full, with its status, attempts, decision and runs."""
-    claim = find(conn, "claims", "claim_id", claim_id)
-    row = (
-        db.row(
-            conn,
-            "SELECT status, attempts FROM claims WHERE claim_id = :claim_id",
-            claim_id=claim_id,
-        )
-        or {}
+    # One query for the claim and its decision: each is a round trip to Supabase.
+    row = db.row(
+        conn,
+        "SELECT c.data, c.status, c.attempts, d.* FROM claims c"
+        " LEFT JOIN decisions d USING (claim_id) WHERE c.claim_id = :claim_id",
+        claim_id=claim_id,
     )
+    if row is None:
+        raise HTTPException(404, f"{claim_id} not found")
     runs = db.rows(
         conn,
         "SELECT * FROM runs WHERE claim_id = :claim_id ORDER BY run_id",
         claim_id=claim_id,
     )
+    decision = {key: row[key] for key in DECISION_COLUMNS}
     return {
-        **claim,
+        **json.loads(row["data"]),
         "status": row["status"],
         "attempts": row["attempts"],
-        "decision": decision_of(conn, claim_id),
+        "decision": decision if row["decision"] else None,
         "runs": runs,
     }
 

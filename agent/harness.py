@@ -152,6 +152,8 @@ def attempt(work: Callable[[str, Any], str], claim_id: str, llm: Any) -> str:
         )
     if reply == main.RELEASED:
         return f"{claim_id}: released, a run stopped while working on it."
+    if reply == main.NOT_IN_PROGRESS:
+        return f"{claim_id}: {reply.lower()}"
     claim = api.fetch(f"/claims/{claim_id}")
     decision = claim["decision"]
     if decision is None:

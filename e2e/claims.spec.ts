@@ -60,8 +60,13 @@ test("a sign-off on the dashboard reaches the agent, which pays the claim", asyn
   await page.getByRole("button", { name: "Sign off $1,250.00" }).click();
   await expect(page.getByText("In progress", { exact: true })).toBeVisible();
   await expect(page.getByText(/Signed off by HND-02 on/)).toBeVisible();
-  const received = await request.get(`${AGENT_URL}/received`);
-  expect(await received.json()).toContain("/api/claims/CLM-1002/resume");
+  // The backend calls the agent after it answers the sign-off.
+  await expect
+    .poll(async () => {
+      const received = await request.get(`${AGENT_URL}/received`);
+      return (await received.json()) as string[];
+    })
+    .toContain("/api/claims/CLM-1002/resume");
 
   // Play the agent's part: it pays the claim once it is signed off.
   const payment = await request.post(

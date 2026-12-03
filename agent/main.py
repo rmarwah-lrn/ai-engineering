@@ -164,6 +164,8 @@ def carry_on(claim_id: str, llm: Any = None) -> str:
     counting an attempt, and starts afresh later.
     """
     claim = api.read_claim(claim_id)
+    if claim["status"] != "in_progress":
+        return NOT_IN_PROGRESS
     thread_id = thread_of(claim)
     if implementation() == "langchain" and checkpoints.has_thread(thread_id):
         return attempt(claim_id, thread_id, llm, "carry_on")
@@ -177,6 +179,7 @@ def carry_on(claim_id: str, llm: Any = None) -> str:
 
 
 RELEASED = "Released: a run stopped while working on it."
+NOT_IN_PROGRESS = "Not in progress, so there is nothing to carry on."
 
 
 def attempt(claim_id: str, thread_id: str, llm: Any, start: Start) -> str:

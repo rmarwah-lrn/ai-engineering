@@ -81,8 +81,8 @@ Success criteria:
 
 - [x] pytest: every existing backend test passes on SQLite, unchanged, with no network.
 - [x] `uv run -m backend.seed` with `DATABASE_URL` set seeds Supabase; the Supabase MCP server shows the tables in the `undercover` schema with 25 waiting claims. (`uv run --env-file .env -m backend.seed`. The Supabase MCP server isn't connected in this session, so I checked with read-only queries over `DATABASE_URL`: 11 tables in `undercover`, 25 waiting.)
-- [ ] With `npm run dev`, the dashboard shows the queue from Supabase, and `uv run -m agent CLM-1001` decides and pays it there.
-- [ ] `npm run check` passes with `.env` moved out of the way.
+- [x] With `npm run dev`, the dashboard shows the queue from Supabase, and `uv run -m agent CLM-1001` decides and pays it there.
+- [x] `npm run check` passes with `.env` moved out of the way.
 
 ## Phase 4: Work survives a restart, and nothing happens twice
 
@@ -97,8 +97,8 @@ Success criteria:
 - [x] pytest: a claim that fails with an error starts afresh on a new thread, with its attempt counted.
 - [x] pytest: the same decision twice returns the claim; a different one is refused; a second payment returns the claim and pays nothing more.
 - [x] pytest: a queue run left `running` is finished by the next run.
-- [ ] Live: a run killed after a claim's first steps carries on with the same thread the next time, with the attempts unchanged and one decision.
-- [ ] `npm run check` passes with `.env` moved out of the way.
+- [x] Live: a run killed after a claim's first steps carries on with the same thread the next time, with the attempts unchanged and one decision. (In the Phase 6 trial.)
+- [x] `npm run check` passes with `.env` moved out of the way.
 
 ## Phase 5: A sign-off picks the claim back up
 
@@ -127,12 +127,12 @@ Success criteria:
 
 Success criteria:
 
-- [ ] After reseeding Supabase, the capped run works five claims; a claim over the limit waits for a sign-off.
-- [ ] Signed off on the dashboard, it shows as paid within five seconds, with the handler and the time.
-- [ ] A run killed after a claim's first steps carries on with the same thread, the attempts unchanged and one decision.
-- [ ] During the live run, the Supabase MCP server shows no more than 12 connections from the postgres user in `pg_stat_activity`.
-- [ ] Through Langfuse's API, the held claim's session has traces from before and after the sign-off.
-- [ ] The four documents describe the product as it now is, and `npm run check` passes with `.env` moved out of the way.
+- [x] After reseeding Supabase, the capped run works five claims; a claim over the limit waits for a sign-off. (CLM-1001 to 1005: four paid, CLM-1003 held at $3,750.)
+- [x] Signed off on the dashboard, it shows as paid within five seconds, with the handler and the time. (The first sign-off took 7 s, so the agent's service now opens its checkpointer at startup and a claim read is two queries, not four; CLM-1011 was paid 3.8 s after its sign-off and shown within five.)
+- [x] A run killed after a claim's first steps carries on with the same thread, the attempts unchanged and one decision. (CLM-1006, killed after five steps: carried on as `CLM-1006-attempt-1`, attempts 0, one decision; the stopped queue run was finished by the next.)
+- [x] During the live run, the Supabase MCP server shows no more than 12 connections from the postgres user in `pg_stat_activity`. (6, my own probe included, read over `DATABASE_URL` since the MCP server isn't connected in this session.)
+- [x] Through Langfuse's API, the held claim's session has traces from before and after the sign-off. (CLM-1008 and CLM-1011: the agent's work, then approval and pay.)
+- [x] The four documents describe the product as it now is, and `npm run check` passes with `.env` moved out of the way.
 
 ## Beyond the brief: the OpenAI Agents SDK on Temporal
 
