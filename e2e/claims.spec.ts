@@ -89,6 +89,8 @@ test("a run's stats show on the claim", async ({ page, request }) => {
       data: {
         implementation: "openai",
         model: "openrouter/free",
+        reasoning_effort: "none",
+        dispatch_id: null,
         seconds: 7.25,
         input_tokens: 12870,
         output_tokens: 466,

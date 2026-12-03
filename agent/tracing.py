@@ -23,10 +23,18 @@ def session(name: str, *tags: str) -> dict[str, Any]:
     return {"langfuse_session_id": name, "langfuse_tags": list(tags)}
 
 
-def claim_session(claim_id: str, thread_id: str) -> dict[str, Any]:
+def run_tag(dispatch_id: int) -> str:
+    """The tag that finds every claim of a dispatch or evaluation together."""
+    return f"dispatch-{dispatch_id}"
+
+
+def claim_session(
+    claim_id: str, thread_id: str, dispatch_id: int | None
+) -> dict[str, Any]:
     """One session for each claim's thread, such as CLM-1003-attempt-1, so work
-    after a pause joins it. The thread id holds the claim id."""
-    return session(thread_id, claim_id)
+    after a pause joins it, tagged with the claim and with its run, if any."""
+    tags = [claim_id] if dispatch_id is None else [claim_id, run_tag(dispatch_id)]
+    return session(thread_id, *tags)
 
 
 def flush() -> None:

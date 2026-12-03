@@ -71,11 +71,13 @@ Every run's model cost and time become its own, failed attempts included.
 
 Success criteria:
 
-- [ ] pytest: the default model is `openai/gpt-6-luna` with low reasoning effort; with `MODEL_NAME` set the run records `none`.
-- [ ] pytest, on a stub model: a claim's model steps and its run record tokens and cost with their run; a failed attempt's cost is recorded too.
-- [ ] pytest: a claim held for sign-off and resumed records two invocations, and its time leaves out the wait (the stub's clock moves an hour between them).
-- [ ] pytest: the claim's trace metadata carries its run's tag.
-- [ ] `npm run check` passes.
+- [x] pytest: the default model is `openai/gpt-6-luna` with low reasoning effort; with `MODEL_NAME` set the run records `none`.
+- [x] pytest, on a stub model: a claim's model steps and its run record tokens and cost with their run; a failed attempt's cost is recorded too.
+- [x] pytest: a claim held for sign-off and resumed records two invocations, and its time leaves out the wait (the stub's clock moves an hour between them).
+- [x] pytest: the claim's trace metadata carries its run's tag.
+- [x] `npm run check` passes.
+
+Notes: a failed attempt now records its run too, with the tokens and cost of the model calls it made before failing (one older test that expected no run was updated). The resume after a sign-off isn't part of a dispatch, so it records its run with no run id, as the brief says. Tags are `dispatch-<id>` for dispatches and evaluations alike, since both are rows in the `dispatches` table.
 
 ## Phase 2: The dispatcher in place of the queue agent
 

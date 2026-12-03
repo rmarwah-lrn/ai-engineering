@@ -11,7 +11,7 @@ function todo(claim_id: string, status: Todo["status"]): Todo {
 const running: QueueRun = {
   run_id: 7,
   implementation: "langchain",
-  model: "deepseek/deepseek-v4.1-flash",
+  model: "openai/gpt-6-luna",
   cap: 4,
   status: "running",
   summary: "",

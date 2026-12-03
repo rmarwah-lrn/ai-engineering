@@ -8,8 +8,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends
 from sqlalchemy import (
     Column,
     Connection,
@@ -109,6 +110,7 @@ Table(
     zero("output_tokens", Integer),
     zero("cost", Float),
     now_column("created_at"),
+    Column("dispatch_id", Integer),
 )
 Table(
     "runs",
@@ -122,6 +124,22 @@ Table(
     Column("output_tokens", Integer, nullable=False),
     Column("cost", Float, nullable=False),
     now_column("created_at"),
+    Column("dispatch_id", Integer),
+    Column("reasoning_effort", Text, nullable=False, server_default="none"),
+)
+Table(
+    "dispatches",
+    metadata,
+    Column("dispatch_id", Integer, primary_key=True),
+    Column("kind", Text, nullable=False),
+    Column("n", Integer, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("reasoning_effort", Text, nullable=False),
+    Column("evaluation_set", Text),
+    zero("tiny", Integer),
+    Column("status", Text, nullable=False, server_default="running"),
+    now_column("started_at"),
+    now_column("finished_at", nullable=True),
 )
 Table(
     "comparisons",
@@ -215,6 +233,11 @@ LATER_COLUMNS = {
         "input_tokens": "INTEGER NOT NULL DEFAULT 0",
         "output_tokens": "INTEGER NOT NULL DEFAULT 0",
         "cost": "FLOAT NOT NULL DEFAULT 0",
+        "dispatch_id": "INTEGER",
+    },
+    "runs": {
+        "dispatch_id": "INTEGER",
+        "reasoning_effort": "TEXT NOT NULL DEFAULT 'none'",
     },
     "claims": {"attempts": "INTEGER NOT NULL DEFAULT 0"},
     "decisions": {"signed_off_at": "TIMESTAMP", "paid_at": "TIMESTAMP"},
@@ -276,6 +299,15 @@ def connect() -> Iterator[Connection]:
     with engine().connect() as conn:
         yield conn
         conn.commit()
+
+
+def connection() -> Iterator[Connection]:
+    """Give each request its own database connection."""
+    with connect() as conn:
+        yield conn
+
+
+Db = Annotated[Connection, Depends(connection)]
 
 
 def rows(conn: Connection, sql: str, **params: Any) -> list[dict[str, Any]]:

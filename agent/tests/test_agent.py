@@ -88,7 +88,12 @@ def test_a_failed_run_puts_the_claim_back_in_the_queue(implementation):
         main.run("CLM-1001", stub(implementation, 420.0, fail=True))
     claim = api.fetch("/claims/CLM-1001")
     assert claim["status"] == "waiting"
-    assert claim["runs"] == []
+    (failed,) = claim["runs"]  # a failed attempt's time and cost count too
+    model_steps = [
+        s for s in api.fetch("/claims/CLM-1001/steps") if s["kind"] == "model"
+    ]
+    assert failed["cost"] == pytest.approx(sum(s["cost"] for s in model_steps))
+    assert failed["input_tokens"] == sum(s["input_tokens"] for s in model_steps)
     steps = [s["text"] for s in api.fetch("/claims/CLM-1001/steps")]
     assert steps[0] == "Asked for get_claim"
     assert steps[1].startswith("get_claim(")

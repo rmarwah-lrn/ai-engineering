@@ -31,6 +31,7 @@ def note(text):
         "input_tokens": 0,
         "output_tokens": 0,
         "cost": 0,
+        "dispatch_id": None,
     }
 
 
@@ -197,6 +198,8 @@ def test_runs_are_recorded(client):
     run = {
         "implementation": "langchain",
         "model": "openai/gpt-6-luna",
+        "reasoning_effort": "low",
+        "dispatch_id": None,
         "seconds": 12.5,
         "input_tokens": 9000,
         "output_tokens": 400,
@@ -248,6 +251,7 @@ def test_steps_keep_their_kind_time_tokens_and_cost(client):
         "input_tokens": 900,
         "output_tokens": 40,
         "cost": 0.0002,
+        "dispatch_id": None,
     }
     client.post(f"{CLAIM}/steps", json=step)
     (recorded,) = client.get(f"{CLAIM}/steps").json()
@@ -311,7 +315,14 @@ def test_summary_after_decisions_payments_and_runs(client):
             "policy_section": "s",
         },
     )
-    run = {"model": "m", "input_tokens": 100, "output_tokens": 10, "cost": 0.001}
+    run = {
+        "model": "m",
+        "reasoning_effort": "none",
+        "dispatch_id": None,
+        "input_tokens": 100,
+        "output_tokens": 10,
+        "cost": 0.001,
+    }
     client.post(
         f"{CLAIM}/runs", json={**run, "implementation": "langchain", "seconds": 4}
     )

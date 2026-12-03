@@ -35,6 +35,7 @@ class Job:
     max_turns: int = CLAIM_TURNS
     session: str = ""
     claim_id: str = ""
+    dispatch_id: int | None = None
 
 
 @dataclass

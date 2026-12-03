@@ -3,17 +3,17 @@
 import json
 import logging
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 import httpx
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
-from backend import db
+from backend import db, runs
 from backend.payout import Benefit, Line, Payout, Rules
 
 
@@ -28,6 +28,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
+app.include_router(runs.router)
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 DEFAULT_AGENT = "http://127.0.0.1:8002"
@@ -35,13 +36,7 @@ AGENT_TIMEOUT = 5
 logger = logging.getLogger("uvicorn.error")
 
 
-def connection() -> Iterator[Connection]:
-    """Give each request its own database connection."""
-    with db.connect() as conn:
-        yield conn
-
-
-Db = Annotated[Connection, Depends(connection)]
+Db = db.Db
 
 
 def document(conn: Connection, name: str) -> str:
@@ -323,9 +318,15 @@ class SignOff(BaseModel):
     handler_id: str
 
 
+class RecordedStep(Step):
+    dispatch_id: int | None
+
+
 class Run(BaseModel):
     implementation: str
     model: str
+    reasoning_effort: str
+    dispatch_id: int | None
     seconds: float
     input_tokens: int
     output_tokens: int
@@ -442,20 +443,21 @@ def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
     return db.rows(
         conn,
         "SELECT step_id, kind, text, seconds, input_tokens, output_tokens, cost,"
-        " created_at FROM steps WHERE claim_id = :claim_id ORDER BY step_id",
+        " dispatch_id, created_at FROM steps WHERE claim_id = :claim_id"
+        " ORDER BY step_id",
         claim_id=claim_id,
     )
 
 
 @app.post("/api/claims/{claim_id}/steps", operation_id="record_step")
-def record_step(claim_id: str, step: Step, conn: Db) -> dict[str, str]:
-    """Record one step of the agent's work: a model call, a tool call or a note."""
+def record_step(claim_id: str, step: RecordedStep, conn: Db) -> dict[str, str]:
+    """Record one step of the agent's work, with the dispatch it happened in."""
     status_of(conn, claim_id)
     db.run(
         conn,
         "INSERT INTO steps (claim_id, kind, text, seconds, input_tokens,"
-        " output_tokens, cost) VALUES (:claim_id, :kind, :text, :seconds,"
-        " :input_tokens, :output_tokens, :cost)",
+        " output_tokens, cost, dispatch_id) VALUES (:claim_id, :kind, :text,"
+        " :seconds, :input_tokens, :output_tokens, :cost, :dispatch_id)",
         {"claim_id": claim_id, **step.model_dump()},
     )
     return {"status": "recorded"}
@@ -570,13 +572,14 @@ def notify_agent(claim_id: str) -> None:
 
 @app.post("/api/claims/{claim_id}/runs", operation_id="record_run")
 def record_run(claim_id: str, run: Run, conn: Db) -> dict[str, str]:
-    """Record a run of the agent on a claim: its model, time, tokens and cost."""
+    """Record one run of the agent on a claim: its model, time, tokens and cost."""
     status_of(conn, claim_id)
     db.run(
         conn,
-        "INSERT INTO runs (claim_id, implementation, model, seconds, input_tokens,"
-        " output_tokens, cost) VALUES (:claim_id, :implementation, :model, :seconds,"
-        " :input_tokens, :output_tokens, :cost)",
+        "INSERT INTO runs (claim_id, implementation, model, reasoning_effort,"
+        " dispatch_id, seconds, input_tokens, output_tokens, cost) VALUES"
+        " (:claim_id, :implementation, :model, :reasoning_effort, :dispatch_id,"
+        " :seconds, :input_tokens, :output_tokens, :cost)",
         {"claim_id": claim_id, **run.model_dump()},
     )
     return {"status": "recorded"}

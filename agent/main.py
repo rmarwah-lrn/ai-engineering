@@ -14,12 +14,12 @@ from pydantic import SecretStr
 
 from agent import api, checkpoints, claim_graph, langchain_agent, openai_agent, tracing
 from agent.claim_graph import Claims
-from agent.usage import Job, OnStep, Outcome, Step, describe
+from agent.usage import Job, Outcome, Step, describe
 
 load_dotenv(override=True)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 IMPLEMENTATIONS = ("langchain", "openai")
 # The OpenAI client backs off up to 8 seconds between retries, so 10 retries
 # outlast OpenRouter's per-minute rate limits.
@@ -27,7 +27,7 @@ MAX_RETRIES = 10
 
 
 def model_name() -> str:
-    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default."""
+    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
     return os.getenv("MODEL_NAME") or DEFAULT_MODEL
 
 
@@ -44,6 +44,11 @@ def implementation() -> str:
 def reasoning_effort() -> Literal["low"] | None:
     """Return low reasoning effort for the default model, none for others."""
     return None if os.getenv("MODEL_NAME") else "low"
+
+
+def effort_label() -> str:
+    """The reasoning effort as a run records it: low, or none."""
+    return reasoning_effort() or "none"
 
 
 def model() -> ChatOpenAI:
@@ -123,7 +128,7 @@ def work(job: Job, impl: str, llm: Any, claims: Claims, start: Start) -> Outcome
         job,
         graph_input,
         tracing.callbacks(),
-        tracing.claim_session(job.claim_id, job.thread_id),
+        tracing.claim_session(job.claim_id, job.thread_id, job.dispatch_id),
     )
 
 
@@ -140,23 +145,51 @@ def thread_of(claim: dict[str, Any]) -> str:
     return f"{claim['claim_id']}-attempt-{claim['attempts'] + 1}"
 
 
-def recorder(claim_id: str) -> OnStep:
-    """Record each step on the claim."""
+class Recorder:
+    """Record each step on the claim with its dispatch, and add up the model
+    calls' tokens and cost, so a run that fails partway still has its cost."""
 
-    def on_step(step: Step) -> None:
-        api.record_step(claim_id, asdict(step))
+    def __init__(self, claim_id: str, dispatch_id: int | None) -> None:
+        self.claim_id = claim_id
+        self.dispatch_id = dispatch_id
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cost = 0.0
 
-    return on_step
+    def __call__(self, step: Step) -> None:
+        if step.kind == "model":
+            self.input_tokens += step.input_tokens
+            self.output_tokens += step.output_tokens
+            self.cost += step.cost
+        api.record_step(
+            self.claim_id, {**asdict(step), "dispatch_id": self.dispatch_id}
+        )
+
+    def record_run(self, impl: str, seconds: float) -> None:
+        """Record one invocation of the claim agent: its time, tokens and cost."""
+        api.record_run(
+            self.claim_id,
+            {
+                "implementation": impl,
+                "model": model_name(),
+                "reasoning_effort": effort_label(),
+                "dispatch_id": self.dispatch_id,
+                "seconds": round(seconds, 2),
+                "input_tokens": self.input_tokens,
+                "output_tokens": self.output_tokens,
+                "cost": self.cost,
+            },
+        )
 
 
-def run(claim_id: str, llm: Any = None) -> str:
+def run(claim_id: str, llm: Any = None, dispatch_id: int | None = None) -> str:
     """Start a fresh attempt at a waiting claim; return the agent's reply."""
     thread_id = thread_of(api.read_claim(claim_id))
     api.start_claim(claim_id)
-    return attempt(claim_id, thread_id, llm, "fresh")
+    return attempt(Recorder(claim_id, dispatch_id), thread_id, llm, "fresh")
 
 
-def carry_on(claim_id: str, llm: Any = None) -> str:
+def carry_on(claim_id: str, llm: Any = None, dispatch_id: int | None = None) -> str:
     """Carry on with a claim left in progress by a stopped run or a sign-off.
 
     A saved thread carries on from its last step, without counting an attempt. A
@@ -167,9 +200,10 @@ def carry_on(claim_id: str, llm: Any = None) -> str:
     if claim["status"] != "in_progress":
         return NOT_IN_PROGRESS
     thread_id = thread_of(claim)
+    recorder = Recorder(claim_id, dispatch_id)
     if implementation() == "langchain" and checkpoints.has_thread(thread_id):
-        return attempt(claim_id, thread_id, llm, "carry_on")
-    job = Job("", thread_id, [], recorder(claim_id), claim_id=claim_id)
+        return attempt(recorder, thread_id, llm, "carry_on")
+    job = Job("", thread_id, [], recorder, claim_id=claim_id, dispatch_id=dispatch_id)
     if claim["decision"] and claim["decision"]["signed_off_by"]:
         pay_now(job, API_CLAIMS)
         return "Paid after the sign-off."
@@ -182,35 +216,34 @@ RELEASED = "Released: a run stopped while working on it."
 NOT_IN_PROGRESS = "Not in progress, so there is nothing to carry on."
 
 
-def attempt(claim_id: str, thread_id: str, llm: Any, start: Start) -> str:
-    """Run the claim agent on one claim, record its steps and stats, return its reply.
+def attempt(recorder: Recorder, thread_id: str, llm: Any, start: Start) -> str:
+    """Run the claim agent on one claim, record its steps, time, tokens and cost,
+    and return its reply. The run is recorded whether or not it fails.
 
     A run that fails, or ends without a decision, counts a failed attempt. A run
     that is stopped, such as by Ctrl-C, leaves the claim in progress to carry on.
     """
     impl = implementation()
+    claim_id = recorder.claim_id
     started = time.perf_counter()
-    on_step = recorder(claim_id)
+    job = Job(
+        f"Claim {claim_id}",
+        thread_id,
+        api.TOOLS,
+        recorder,
+        claim_id=claim_id,
+        dispatch_id=recorder.dispatch_id,
+    )
     try:
-        job = Job(f"Claim {claim_id}", thread_id, api.TOOLS, on_step, claim_id=claim_id)
         outcome = work(job, impl, llm, API_CLAIMS, start)
     except Exception as error:
-        on_step(stopped(error))
+        recorder(stopped(error))
+        recorder.record_run(impl, time.perf_counter() - started)
         api.release_claim(claim_id)
         raise
-    on_step(Step("note", f"Finished: {outcome.reply}"))
-    api.record_run(
-        claim_id,
-        {
-            "implementation": impl,
-            "model": model_name(),
-            "seconds": round(time.perf_counter() - started, 2),
-            "input_tokens": outcome.input_tokens,
-            "output_tokens": outcome.output_tokens,
-            "cost": outcome.cost,
-        },
-    )
+    recorder(Step("note", f"Finished: {outcome.reply}"))
+    recorder.record_run(impl, time.perf_counter() - started)
     if api.read_claim(claim_id)["status"] == "in_progress":
-        on_step(Step("note", "Stopped: the agent finished without a decision"))
+        recorder(Step("note", "Stopped: the agent finished without a decision"))
         api.release_claim(claim_id)
     return outcome.reply
