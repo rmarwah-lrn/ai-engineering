@@ -191,20 +191,3 @@ def record_run_claims(dispatch_id: int, claims: RunClaims, conn: Db) -> dict[str
             ],
         )
     return {"status": "recorded"}
-
-
-class RunEnd(BaseModel):
-    status: Literal["finished", "stopped"]
-
-
-@router.post("/api/dispatches/{dispatch_id}/finish", operation_id="finish_run")
-def finish_run(dispatch_id: int, end: RunEnd, conn: Db) -> dict[str, str]:
-    """Record that a dispatch or evaluation finished, or stopped partway."""
-    find_run(conn, dispatch_id)
-    db.run(
-        conn,
-        "UPDATE dispatches SET status = :status, finished_at = CURRENT_TIMESTAMP"
-        " WHERE dispatch_id = :id",
-        {"status": end.status, "id": dispatch_id},
-    )
-    return {"status": end.status}

@@ -10,8 +10,10 @@ UNREACHABLE = "http://127.0.0.1:9"
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    """The tests run on SQLite and never reach Supabase or a running agent."""
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    """The tests run on SQLite and never reach Supabase, Langfuse or a running
+    agent, even when the agent's tests have loaded .env."""
+    for key in ("DATABASE_URL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("UNDERCOVER_AGENT", UNREACHABLE)
 
 

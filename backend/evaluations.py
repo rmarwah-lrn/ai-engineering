@@ -9,10 +9,10 @@ import json
 from statistics import mean
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
-from backend import agent_service, db
+from backend import agent_service, db, langfuse_scores
 from backend.db import Db
 from backend.runs import MAX_AGENTS, find_run
 
@@ -231,3 +231,41 @@ def list_evaluations(conn: Db) -> list[dict[str, Any]]:
 def get_evaluation(evaluation_id: int, conn: Db) -> dict[str, Any]:
     """Get an evaluation with its measures, and each claim beside the handler's."""
     return evaluation_with_measures(conn, evaluation_id)
+
+
+class RunEnd(BaseModel):
+    status: Literal["finished", "stopped"]
+
+
+@router.post("/api/dispatches/{dispatch_id}/finish", operation_id="finish_run")
+def finish_run(
+    dispatch_id: int, end: RunEnd, conn: Db, background: BackgroundTasks
+) -> dict[str, str]:
+    """Record that a dispatch or evaluation finished, or stopped partway."""
+    run = find_run(conn, dispatch_id)
+    db.run(
+        conn,
+        "UPDATE dispatches SET status = :status, finished_at = CURRENT_TIMESTAMP"
+        " WHERE dispatch_id = :id",
+        {"status": end.status, "id": dispatch_id},
+    )
+    if run["kind"] == "evaluation":
+        conn.commit()  # the scores, sent after the response, need the finish saved
+        background.add_task(send_scores, dispatch_id)
+    return {"status": end.status}
+
+
+def send_scores(evaluation_id: int) -> int:
+    """Send an evaluation's scores to Langfuse, once its end is saved."""
+    if not langfuse_scores.enabled():
+        return 0
+    with db.connect() as conn:
+        evaluation = evaluation_with_measures(conn, evaluation_id)
+        attempts = db.rows(
+            conn,
+            "SELECT claim_id, attempts FROM claims WHERE evaluation_id = :id",
+            id=evaluation_id,
+        )
+    return langfuse_scores.send(
+        evaluation, {r["claim_id"]: r["attempts"] for r in attempts}
+    )

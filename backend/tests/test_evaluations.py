@@ -1,11 +1,12 @@
 """Scoring an evaluation from our records, and keeping the answer key out of reach."""
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-from backend import db, evaluations
+from backend import db, evaluations, langfuse_scores
 from backend.tests.test_runs import agent_answers
 
 EVALS = Path(__file__).parent.parent.parent / "data" / "evals"
@@ -241,3 +242,113 @@ def test_precision_recall_and_kappa_are_none_when_they_cannot_be_worked_out():
         None,
     )
     assert measures["decision_accuracy"] == 1
+
+
+# An evaluation's scores go to Langfuse when it ends, and never the answers.
+
+
+class FakeLangfuse:
+    def __init__(self):
+        self.scores = []
+        self.sent = []
+        self.flushed = False
+
+    def create_score(self, **score):
+        self.scores.append(score)
+
+    def create_trace_id(self, seed):
+        return f"trace-{seed}"
+
+    @contextmanager
+    def start_as_current_observation(self, **observation):
+        self.sent.append(("observation", observation))
+        yield
+
+    def flush(self):
+        self.flushed = True
+
+
+@pytest.fixture
+def langfuse(monkeypatch):
+    fake = FakeLangfuse()
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk")
+    monkeypatch.setattr(langfuse_scores, "get_client", lambda: fake)
+
+    @contextmanager
+    def attributes(**trace):
+        fake.sent.append(("trace", trace))
+        yield
+
+    monkeypatch.setattr(langfuse_scores, "propagate_attributes", attributes)
+    return fake
+
+
+def finish(client, evaluation_id):
+    body = {"status": "finished"}
+    return client.post(f"/api/dispatches/{evaluation_id}/finish", json=body)
+
+
+def test_a_finished_evaluation_scores_each_claim_and_the_run(
+    client, scripted_key, langfuse
+):
+    evaluation_id, copies = new_evaluation(client)
+    for copy, (_, agent, _) in zip(copies, SCRIPT, strict=True):
+        if agent:
+            answer(client, copy, *agent)
+    assert finish(client, evaluation_id).json() == {"status": "finished"}
+
+    by_session = {}
+    for score in langfuse.scores:
+        if "session_id" in score:
+            by_session.setdefault(score["session_id"], {})[score["name"]] = score
+    assert sorted(by_session) == sorted(f"{c}-attempt-1" for c in copies)
+    third = by_session[f"{copies[2]}-attempt-1"]  # the wrongful decline
+    assert (third["right"]["value"], third["decision_right"]["value"]) == (0.0, 0.0)
+    assert third["mistake_cost"]["value"] == 1500.0
+    assert third["right"]["data_type"] == "BOOLEAN"
+    assert third["right"]["score_id"] == f"{copies[2]}-attempt-1-right"
+
+    trace = f"trace-evaluation-{evaluation_id}"
+    run = {s["name"]: s["value"] for s in langfuse.scores if s.get("trace_id") == trace}
+    assert run["accuracy"] == pytest.approx(1 / 6)
+    assert run["kappa"] == pytest.approx(-1 / 23)
+    assert run["cost_of_mistakes"] == 2850.0
+    assert {"precision", "recall", "straight_through", "run_seconds"} <= set(run)
+    traces = [t for kind, t in langfuse.sent if kind == "trace"]
+    assert traces[0]["tags"] == [f"dispatch-{evaluation_id}", "evaluation"]
+    assert langfuse.flushed
+
+    # Only scores: the handlers' decisions go nowhere.
+    sent = repr(langfuse.scores) + repr(langfuse.sent)
+    assert "expected" not in sent
+    assert all(key not in sent for key in ("'decline'", "'refer'", "'approve'"))
+
+
+def test_nothing_goes_to_langfuse_for_a_dispatch_or_without_keys(
+    client, langfuse, monkeypatch
+):
+    body = {
+        "kind": "dispatch",
+        "n": 3,
+        "model": "m",
+        "reasoning_effort": "none",
+        "evaluation_set": None,
+        "tiny": False,
+    }
+    dispatch_id = client.post("/api/dispatches", json=body).json()["dispatch_id"]
+    finish(client, dispatch_id)
+    assert langfuse.scores == []
+
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY")
+    evaluation_id, copies = new_evaluation(client)
+    answer(client, copies[0], "approve", 100.0)
+    finish(client, evaluation_id)
+    assert langfuse.scores == []
+
+
+def test_a_claim_left_for_a_handler_is_scored_on_its_last_attempt():
+    claim = {"claim_id": "EV1-CLM-1101", "status": "needs_handler", "attempts": 2}
+    assert langfuse_scores.session_of(claim) == "EV1-CLM-1101-attempt-2"
+    claim = {"claim_id": "EV1-CLM-1101", "status": "decided", "attempts": 1}
+    assert langfuse_scores.session_of(claim) == "EV1-CLM-1101-attempt-2"
