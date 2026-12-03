@@ -25,7 +25,19 @@ const awaiting: Claim = {
   decision: claim.decision && {
     ...claim.decision,
     signed_off_by: null,
+    signed_off_at: null,
     paid_amount: null,
+    paid_at: null,
+  },
+};
+
+const signedOff: Claim = {
+  ...claim,
+  status: "in_progress",
+  decision: claim.decision && {
+    ...claim.decision,
+    paid_amount: null,
+    paid_at: null,
   },
 };
 
@@ -110,7 +122,8 @@ it("shows each run's implementation, model, time, tokens and cost", async () => 
   expect(screen.getByText("$0.0009")).toBeDefined();
 });
 
-it("signs off a payout and then shows it paid", async () => {
+it("signs off a payout, then follows the claim until the agent pays it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const routes = routesFor(awaiting);
   const posts: [string, unknown][] = [];
   vi.stubGlobal(
@@ -118,13 +131,16 @@ it("signs off a payout and then shows it paid", async () => {
     vi.fn(
       fakeApi(routes, (path, body) => {
         posts.push([path, body]);
-        routes["/claims/CLM-1001"] = claim;
+        routes["/claims/CLM-1001"] = signedOff;
       }),
     ),
   );
   render(<App />);
+  expect(
+    await screen.findByText(/the agent picks the claim back up and pays it/),
+  ).toBeDefined();
   const button = await screen.findByRole("button", {
-    name: "Sign off and pay $1,250.00",
+    name: "Sign off $1,250.00",
   });
   expect(button.hasAttribute("disabled")).toBe(true);
   await screen.findByRole("option", { name: /Dana Whitfield/ });
@@ -132,11 +148,21 @@ it("signs off a payout and then shows it paid", async () => {
     target: { value: "HND-01" },
   });
   fireEvent.click(button);
-  expect(await screen.findByText(/after sign-off by HND-01/)).toBeDefined();
+  expect(
+    await screen.findByText(/Signed off by HND-01 on Nov 29, 2026/),
+  ).toBeDefined();
+  expect(screen.getByText("In progress")).toBeDefined();
   expect(posts).toEqual([
     ["/claims/CLM-1001/sign-off", { handler_id: "HND-01" }],
   ]);
   expect(screen.queryByText("Sign-off needed")).toBeNull();
+
+  routes["/claims/CLM-1001"] = claim;
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  const paid = await screen.findByText(/after sign-off by HND-01 on/);
+  expect(paid.textContent).toBe(
+    "Paid $1,250.00 on Nov 29, 2026, 3:07 AM UTC after sign-off by HND-01 on Nov 29, 2026, 3:07 AM UTC",
+  );
 });
 
 it("says when a sign-off fails", async () => {
@@ -154,7 +180,7 @@ it("says when a sign-off fails", async () => {
   fireEvent.change(screen.getByLabelText("Handler"), {
     target: { value: "HND-01" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Sign off and pay/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Sign off/ }));
   expect((await screen.findByRole("alert")).textContent).toContain("409");
 });
 

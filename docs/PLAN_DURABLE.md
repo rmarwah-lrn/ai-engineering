@@ -103,7 +103,7 @@ Success criteria:
 ## Phase 5: A sign-off picks the claim back up
 
 - The settle node sends a claim that is waiting for sign-off to the approval node, which calls `interrupt()`. The graph's state, with everything the agent worked out, waits in the checkpointer.
-- The sign-off (`POST /api/claims/{id}/sign-off`) records who signed off and when, sets the claim to `in_progress`, and no longer pays. The payment still refuses a payout over the limit without a sign-off.
+- The sign-off (`POST /api/claims/{id}/sign-off`) records who signed off and when, sets the claim to `in_progress`, and no longer pays. The payment still refuses a payout over the limit without a sign-off, records when it was made and sets the claim to `decided`. A claim with a decision can't be released, so a failure after a sign-off leaves it in progress for the next run to pay.
 - **The agent's service**, `agent/service.py`: a small FastAPI app on `UNDERCOVER_AGENT` or `http://127.0.0.1:8002`, with one operation that resumes a claim's thread with the sign-off (`Command(resume=...)`), in the background. `npm run dev` starts it beside the backend and the dashboard.
 - After saving a sign-off, the backend calls the agent's service and doesn't wait for the payment. If the service can't be reached, the sign-off stands.
 - `uv run -m agent` first resumes any claim that was signed off while the agent was away, then carries on.
@@ -111,12 +111,12 @@ Success criteria:
 
 Success criteria:
 
-- [ ] pytest, on a stub model: an approval over the limit pauses at the approval node with the claim waiting for sign-off and no payment; the resume pays it once, with the handler and the time recorded.
-- [ ] pytest: a sign-off with the service down is saved, and the next `uv run -m agent` resumes and pays the claim.
-- [ ] pytest: a payment over the limit without a sign-off is still refused, whatever the agent does.
-- [ ] e2e: a sign-off on the dashboard reaches a stand-in for the agent's service on port 8003, never the one `npm run dev` starts.
-- [ ] vitest: the sign-off panel and the in-progress state after a sign-off.
-- [ ] `npm run check` passes with `.env` moved out of the way.
+- [x] pytest, on a stub model: an approval over the limit pauses at the approval node with the claim waiting for sign-off and no payment; the resume pays it once, with the handler and the time recorded.
+- [x] pytest: a sign-off with the service down is saved, and the next `uv run -m agent` resumes and pays the claim.
+- [x] pytest: a payment over the limit without a sign-off is still refused, whatever the agent does.
+- [x] e2e: a sign-off on the dashboard reaches a stand-in for the agent's service on port 8003, never the one `npm run dev` starts.
+- [x] vitest: the sign-off panel and the in-progress state after a sign-off.
+- [x] `npm run check` passes with `.env` moved out of the way.
 
 ## Phase 6: A live trial and the documents
 

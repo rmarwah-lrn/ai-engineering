@@ -1,10 +1,11 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import db
+from backend import db, main
 from backend.main import INSTRUCTIONS, app
 
 CLAIM = "/api/claims/CLM-1001"
@@ -73,16 +74,56 @@ def test_approval_over_the_limit_waits_for_sign_off(client):
     assert client.get(CLAIM).json()["decision"]["paid_amount"] is None
 
 
-def test_sign_off_pays_the_claim(client):
+def test_sign_off_records_who_and_when_and_leaves_the_payment_to_the_agent(client):
     decide(client, payout=1250.0)
     response = client.post(f"{CLAIM}/sign-off", json={"handler_id": "HND-01"})
-    assert response.json() == {"status": "decided", "signed_off_by": "HND-01"}
+    assert response.json() == {"status": "in_progress", "signed_off_by": "HND-01"}
+    claim = client.get(CLAIM).json()
+    assert claim["status"] == "in_progress"
+    assert claim["decision"]["signed_off_by"] == "HND-01"
+    assert claim["decision"]["signed_off_at"]
+    assert claim["decision"]["paid_amount"] is None
+    paid = client.post(f"{CLAIM}/payment", json={"amount": 1250.0})
+    assert paid.json() == {"status": "paid", "amount": 1250.0}
     claim = client.get(CLAIM).json()
     assert claim["status"] == "decided"
-    assert claim["decision"]["paid_amount"] == 1250.0
-    assert claim["decision"]["signed_off_by"] == "HND-01"
+    assert claim["decision"]["paid_at"]
     paid_twice = client.post(f"{CLAIM}/payment", json={"amount": 1250.0})
     assert paid_twice.json()["decision"]["paid_amount"] == 1250.0
+
+
+def test_a_sign_off_reaches_the_agent_once_it_is_saved(client, monkeypatch):
+    seen = []
+
+    def agent_service(request):
+        # The sign-off is already saved when the agent hears of it.
+        seen.append((request.url.path, client.get(CLAIM).json()["status"]))
+        return httpx.Response(200, json={"status": "resuming"})
+
+    monkeypatch.setattr(
+        main,
+        "agent",
+        lambda: httpx.Client(
+            base_url="http://agent", transport=httpx.MockTransport(agent_service)
+        ),
+    )
+    decide(client, payout=1250.0)
+    client.post(f"{CLAIM}/sign-off", json={"handler_id": "HND-01"})
+    assert seen == [("/api/claims/CLM-1001/resume", "in_progress")]
+
+
+def test_a_signed_off_claim_is_never_released(client):
+    decide(client, payout=1250.0)
+    client.post(f"{CLAIM}/sign-off", json={"handler_id": "HND-01"})
+    assert client.post(f"{CLAIM}/release").status_code == 409
+    assert status(client) == "in_progress"
+
+
+def test_a_sign_off_stands_when_the_agent_cannot_be_reached(client):
+    decide(client, payout=1250.0)
+    response = client.post(f"{CLAIM}/sign-off", json={"handler_id": "HND-01"})
+    assert response.status_code == 200
+    assert client.get(CLAIM).json()["decision"]["signed_off_by"] == "HND-01"
 
 
 def test_sign_off_needs_a_claim_waiting_for_it(client):

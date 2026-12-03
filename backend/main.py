@@ -1,12 +1,15 @@
 """The UnderCover backend."""
 
 import json
+import logging
+import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+import httpx
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
@@ -27,6 +30,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
+DEFAULT_AGENT = "http://127.0.0.1:8002"
+AGENT_TIMEOUT = 5
+logger = logging.getLogger("uvicorn.error")
 
 
 def connection() -> Iterator[Connection]:
@@ -399,6 +405,8 @@ def release_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     """Count a failed attempt: back in the queue, or left for a handler after two."""
     if status_of(conn, claim_id) != "in_progress":
         raise HTTPException(409, f"{claim_id} is not in progress")
+    if decision_of(conn, claim_id):
+        raise HTTPException(409, f"{claim_id} is decided and waits to be paid")
     attempts = (
         db.row(
             conn,
@@ -499,12 +507,15 @@ def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
         " WHERE claim_id = :claim_id",
         {"claim_id": claim_id},
     )
+    set_status(conn, claim_id, "decided")
     return {"status": "paid", "amount": decision["payout"]}
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
-def sign_off(claim_id: str, signoff: SignOff, conn: Db) -> dict[str, Any]:
-    """Sign off a payout over the approval limit and pay it."""
+def sign_off(
+    claim_id: str, signoff: SignOff, conn: Db, background: BackgroundTasks
+) -> dict[str, Any]:
+    """Sign off a payout over the approval limit, for the agent to pay."""
     if status_of(conn, claim_id) != "awaiting_signoff":
         raise HTTPException(409, f"{claim_id} is not waiting for sign-off")
     handler = find(conn, "handlers", "handler_id", signoff.handler_id)
@@ -512,12 +523,35 @@ def sign_off(claim_id: str, signoff: SignOff, conn: Db) -> dict[str, Any]:
         raise HTTPException(403, f"{signoff.handler_id} cannot sign off this payout")
     db.run(
         conn,
-        "UPDATE decisions SET signed_off_by = :handler_id, paid_amount = payout"
-        " WHERE claim_id = :claim_id",
+        "UPDATE decisions SET signed_off_by = :handler_id,"
+        " signed_off_at = CURRENT_TIMESTAMP WHERE claim_id = :claim_id",
         {"handler_id": signoff.handler_id, "claim_id": claim_id},
     )
-    set_status(conn, claim_id, "decided")
-    return {"status": "decided", "signed_off_by": signoff.handler_id}
+    set_status(conn, claim_id, "in_progress")
+    # The sign-off reaches the agent only once it is saved.
+    conn.commit()
+    background.add_task(notify_agent, claim_id)
+    return {"status": "in_progress", "signed_off_by": signoff.handler_id}
+
+
+def agent() -> httpx.Client:
+    """Return a client for the agent's service."""
+    return httpx.Client(
+        base_url=os.getenv("UNDERCOVER_AGENT", DEFAULT_AGENT), timeout=AGENT_TIMEOUT
+    )
+
+
+def notify_agent(claim_id: str) -> None:
+    """Ask the agent's service to pick a signed-off claim back up and pay it.
+
+    The sign-off stands if the agent can't be reached: its next run picks the
+    claim up.
+    """
+    try:
+        with agent() as client:
+            client.post(f"/api/claims/{claim_id}/resume").raise_for_status()
+    except httpx.HTTPError as error:
+        logger.warning("The agent's service didn't take %s: %s", claim_id, error)
 
 
 @app.post("/api/claims/{claim_id}/runs", operation_id="record_run")

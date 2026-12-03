@@ -1,5 +1,5 @@
 import { type APIRequestContext, expect, test } from "@playwright/test";
-import { BACKEND_URL } from "../playwright.config";
+import { AGENT_URL, BACKEND_URL } from "../playwright.config";
 
 // The tests play the agent's part through the API, so they never call a model.
 async function decide(
@@ -43,26 +43,37 @@ test("a decided claim shows its decision and reasons", async ({
   await expect(page.getByText("Section 3, Trip Delay")).toBeVisible();
 });
 
-test("a payout over $1,000 waits for sign-off, then is paid", async ({
+test("a sign-off on the dashboard reaches the agent, which pays the claim", async ({
   page,
   request,
 }) => {
   await decide(request, "CLM-1002", 1250);
-  const payment = await request.post(
+  const refused = await request.post(
     `${BACKEND_URL}/api/claims/CLM-1002/payment`,
     { data: { amount: 1250 } },
   );
-  expect(payment.status()).toBe(409);
+  expect(refused.status()).toBe(409);
 
   await page.goto("/#/claims/CLM-1002");
   await expect(page.getByText("Waiting for sign-off")).toBeVisible();
   await page.getByLabel("Handler").selectOption("HND-02");
-  await page
-    .getByRole("button", { name: "Sign off and pay $1,250.00" })
-    .click();
-  await expect(page.getByText("Decided", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sign off $1,250.00" }).click();
+  await expect(page.getByText("In progress", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Signed off by HND-02 on/)).toBeVisible();
+  const received = await request.get(`${AGENT_URL}/received`);
+  expect(await received.json()).toContain("/api/claims/CLM-1002/resume");
+
+  // Play the agent's part: it pays the claim once it is signed off.
+  const payment = await request.post(
+    `${BACKEND_URL}/api/claims/CLM-1002/payment`,
+    { data: { amount: 1250 } },
+  );
+  expect(payment.ok()).toBe(true);
+  await expect(page.getByText("Decided", { exact: true })).toBeVisible({
+    timeout: 5000,
+  });
   await expect(
-    page.getByText("Paid $1,250.00 after sign-off by HND-02"),
+    page.getByText(/Paid \$1,250\.00 on .* after sign-off by HND-02 on/),
   ).toBeVisible();
 });
 

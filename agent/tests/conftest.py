@@ -17,6 +17,7 @@ def offline(monkeypatch):
         "DATABASE_URL",
     ):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:9")
 
 
 @pytest.fixture

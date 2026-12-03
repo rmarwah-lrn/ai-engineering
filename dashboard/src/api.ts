@@ -19,7 +19,9 @@ export interface Decision {
   reasons: string;
   policy_section: string;
   signed_off_by: string | null;
+  signed_off_at: string | null;
   paid_amount: number | null;
+  paid_at: string | null;
 }
 
 export interface Run {

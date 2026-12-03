@@ -13,9 +13,12 @@ const POLL_MS = 2000;
 export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
   const [refresh, setRefresh] = useState(0);
   const claim = useApi(endpoints.claim(claimId), refresh);
-  // The agent records its run's stats last, so poll until they arrive.
+  // The agent records its run's stats last, so poll until they arrive, and while
+  // a signed-off claim waits for the agent to pay it.
   const live =
-    claim !== null && !(claim instanceof Error) && claim.runs.length === 0;
+    claim !== null &&
+    !(claim instanceof Error) &&
+    (claim.runs.length === 0 || claim.status === "in_progress");
 
   useEffect(() => {
     if (!live) return;

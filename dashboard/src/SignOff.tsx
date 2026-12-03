@@ -28,7 +28,8 @@ export function SignOff({
       <h2>Sign-off needed</h2>
       <p>
         The payout of <span className="mono">{money(payout)}</span> is over the
-        $1,000.00 approval limit. It is paid once a handler signs off.
+        $1,000.00 approval limit. Once a handler signs off, the agent picks the
+        claim back up and pays it.
       </p>
       <form onSubmit={submit}>
         <label htmlFor="handler">Handler</label>
@@ -48,7 +49,7 @@ export function SignOff({
             ))}
         </select>
         <button type="submit" disabled={!handlerId}>
-          Sign off and pay {money(payout)}
+          Sign off {money(payout)}
         </button>
       </form>
       {error && <p role="alert">{error}</p>}

@@ -4,11 +4,15 @@ from fastapi.testclient import TestClient
 from backend import db
 from backend.main import app
 
+# Nothing listens on the discard port.
+UNREACHABLE = "http://127.0.0.1:9"
+
 
 @pytest.fixture(autouse=True)
-def sqlite_only(monkeypatch):
-    """The tests run on SQLite and never reach Supabase."""
+def offline(monkeypatch):
+    """The tests run on SQLite and never reach Supabase or a running agent."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("UNDERCOVER_AGENT", UNREACHABLE)
 
 
 @pytest.fixture

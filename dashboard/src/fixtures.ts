@@ -77,7 +77,9 @@ export const claim: Claim = {
     reasons: "A covered delay beyond the waiting period.",
     policy_section: "Section 3, Trip Delay",
     signed_off_by: "HND-01",
+    signed_off_at: "2026-11-29 03:07:00",
     paid_amount: 1250,
+    paid_at: "2026-11-29T03:07:02.512000",
   },
   runs: [
     {

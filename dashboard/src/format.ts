@@ -31,3 +31,16 @@ export function label(snakeCase: string): string {
   const words = snakeCase.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+const times = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+// The backend keeps times in UTC, as "2026-12-03 20:08:21" or
+// "2026-12-03T20:08:21.311299".
+export function when(timestamp: string): string {
+  const utc = new Date(timestamp.replace(" ", "T") + "Z");
+  return `${times.format(utc)} UTC`;
+}
