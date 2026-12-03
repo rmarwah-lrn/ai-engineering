@@ -41,4 +41,5 @@ When the last phase is done, run `npm run check` and report the results.
 - Keep `docs/STATUS.md` up to date.
 - Never push.
 - Don't open `data/evals/` unless you're asked to.
+- Live runs on the real model cost money: reseed once (`npm run seed`), then keep to the runs the brief lists, such as a dispatch stopped partway, a dispatch at N=25, a sign-off and the evaluations it names. Check connections on Supabase stay within the plan's limit.
 - Everything must work on Windows: write `package.json` scripts as `uv run` commands or `.mjs` files.

@@ -81,8 +81,11 @@ def work_claim(claim_id: str, dispatch_id: int, models: Models) -> str:
         except Exception as error:  # a failed claim must never stop the dispatch
             line = failed(claim_id, error)
             continue
-        if reply != main.RELEASED:  # a released claim starts afresh
-            return result(claim_id, reply)
+        line = result(claim_id, reply)
+        # A claim released by a stopped run, or put back because the agent
+        # finished without a decision, is waiting: it starts afresh.
+        if api.read_claim(claim_id)["status"] != "waiting":
+            return line
     return line
 
 

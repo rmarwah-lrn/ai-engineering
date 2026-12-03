@@ -184,10 +184,20 @@ One `npm run seed`, `npm run dev` on the default model, checked through the Play
 
 Success criteria:
 
-- [ ] The N=25 dispatch carries on the stopped claims as the same attempts and works the rest 25 at once (their start times show it); the run takes well under the sum of its claims' times.
-- [ ] Claims worked from the start take about as long each as at N=3; if not, I report where the time goes, keeping to 4 connections.
-- [ ] No claim fails for want of a database connection, and Supabase shows no more than 12 connections from the postgres user in `pg_stat_activity` during the dispatch.
-- [ ] Held claims wait, and a sign-off still pays within five seconds.
-- [ ] Both evaluations appear on the scoreboard with every measure, and the queue page's counts are the same before and after them.
-- [ ] Through Langfuse's API, the N=25 dispatch's claims are found together by its tag.
-- [ ] `docs/SPEC.md` (working the queue and what the team needs to see, not its Rules), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` and `docs/STATUS.md` describe the product as it now is, and `npm run check` passes with `.env` moved out of the way.
+- [x] The N=25 dispatch carries on the stopped claims as the same attempts and works the rest 25 at once (their start times show it); the run takes well under the sum of its claims' times.
+- [x] Claims worked from the start take about as long each as at N=3; if not, I report where the time goes, keeping to 4 connections.
+- [x] No claim fails for want of a database connection, and Supabase shows no more than 12 connections from the postgres user in `pg_stat_activity` during the dispatch.
+- [x] Held claims wait, and a sign-off still pays within five seconds.
+- [x] Both evaluations appear on the scoreboard with every measure, and the queue page's counts are the same before and after them.
+- [x] Through Langfuse's API, the N=25 dispatch's claims are found together by its tag.
+- [x] `docs/SPEC.md` (working the queue and what the team needs to see, not its Rules), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` and `docs/STATUS.md` describe the product as it now is, and `npm run check` passes with `.env` moved out of the way.
+
+Notes from the live trial (3 December 2026, GPT-6 Luna at low effort, one reseed):
+- Dispatch 1 (N=3) was stopped with `kill -9` after 41 seconds, with 4 claims settled and CLM-1010 and CLM-1015 mid-work (7 and 5 saved checkpoints on `-attempt-1`). `npm run dev` stopped with it; on restart the service marked dispatch 1 stopped.
+- Dispatch 2 (N=25) carried on CLM-1010 and CLM-1015 first, on their first attempts (no `-attempt-2` thread), and all 21 claims made their first step within 20 seconds. It took 6m 27s against 1h 27m of claim time added up. Held approvals waited; CLM-1003's sign-off was paid 3.6 seconds later.
+- Time per claim did not match N=3 (34 to 41 seconds there, 69 to 320 at N=25). The time is in the model: OpenRouter limits a new account to 20 calls a minute on GPT-6 Luna, so the average model call went from 1.3 seconds to about 20, with 19 rate-limit pauses retried from their last step. Tool calls went from about 9 to 25 seconds a claim, waiting for the 4 connections. CLM-1002 was still limited after its retries and stayed in progress for the next dispatch, as designed.
+- Connections from the postgres user peaked at 11; no claim failed for want of one.
+- Evaluation 3 (the evaluation set, N=25): decision accuracy 68%, accuracy 64%, mistakes $598, straight through 60%, $0.0009 a claim, 3m 55s a claim, 6m 19s in all; 5 copies were left in progress by the rate limit and score as referrals. Evaluation 4 (held-out tiny, N=5): 100%, 100%, $0, 80%, $0.0011 a claim, 1m 02s a claim, 1m 17s. The queue's counts were the same before and after.
+- Langfuse's API found dispatch 2's 21 claims, as 36 traces in 21 sessions, by the tag `dispatch-2`.
+- Found and fixed: EV3-CLM-1012's agent wrote a decline in its reply without recording it, so it was put back to waiting with an attempt counted and the dispatch left it there. The harness now tries such a claim once more in the same dispatch, as SPEC says, with a test; it was not run live again.
+- The trial cost $0.057 on OpenRouter: $0.0056, $0.0229, $0.0228 and $0.0055 for the four runs.

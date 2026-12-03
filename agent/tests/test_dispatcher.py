@@ -235,3 +235,22 @@ def test_the_command_line_needs_a_claim_id(requests_made, capsys):
 def test_rate_limits_are_retried_and_other_errors_are_not():
     assert issubclass(RateLimited, main.RETRYABLE)
     assert not issubclass(ValueError, main.RETRYABLE)
+
+
+def test_a_claim_agent_that_ends_without_a_decision_is_tried_once_more(
+    requests_made,
+):
+    leave_waiting("CLM-1001")
+    undecided = scripted(
+        "langchain",
+        [
+            {"calls": [("get_claim", {"claim_id": "CLM-1001"})], "cost": 0.001},
+            {"text": "Declined, but I never recorded it.", "cost": 0.001},
+        ],
+    )
+    _, lines = dispatch(scripts(("CLM-1001", [undecided, stub("langchain", 420.0)])))
+    assert lines == ["CLM-1001: approve $420.00."]
+    assert (claim("CLM-1001")["status"], claim("CLM-1001")["attempts"]) == (
+        "decided",
+        1,
+    )

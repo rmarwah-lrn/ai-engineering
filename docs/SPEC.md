@@ -18,7 +18,9 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 
 When it approves a payout over the limit, the agent stops and waits for a handler, keeping everything it has worked out. As soon as a handler signs off on the dashboard, the agent picks the claim up from where it stopped and pays it; between the sign-off and the payment the claim shows as in progress, and the payment records who signed off and when. If the agent isn't running at that moment, it picks the claim up the next time it runs.
 
-If the agent is stopped partway through a claim, by a crash, a restart or Ctrl-C, it carries on from where it got to the next time it runs, without counting a new attempt. A claim whose run fails with an error goes back in the queue and starts afresh; after a second failure it is left for a handler. No claim is ever decided or paid twice.
+A handler starts a dispatch from the dashboard, choosing how many claim agents work at once, from 1 to 25. A dispatch works every claim left in progress and every waiting claim, oldest submitted first, with no model choosing the order. Only one dispatch or evaluation runs at a time.
+
+If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it got to on the next dispatch, without counting a new attempt. A claim that hits a rate limit or a timeout waits and carries on from where it got to; one still hitting them stays in progress for the next dispatch. A claim whose run fails with any other error, or ends without a decision, goes back in the queue and the same dispatch tries it once more; after a second failure it is left for a handler. One bad claim never stops a dispatch, and no claim is ever decided or paid twice.
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
@@ -28,6 +30,9 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 - Each claim in full, with the agent's decision and its reasons.
 - What the agent is doing on a claim while it works, step by step.
 - The agent's instructions, read only.
+- Each dispatch: its claims and where each stands, then a summary from our records of what was approved, declined and referred, each payout waiting for a sign-off, and each claim left for a handler or still in progress, with the dispatch's model cost and time.
+- The cost and time of every claim: the tokens and cost of each model call, and the time the agent spent working on it, leaving out any wait for a sign-off.
+- A scoreboard of evaluations: the agent on copies of our two labelled sets, scored against our handlers' decisions for accuracy, the cost of its mistakes, the straight-through rate, and model cost and time per claim.
 
 ## Rules
 
@@ -38,7 +43,7 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 
 ## Our records
 
-Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
+Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The held-out claims in `data/evals/` and our handlers' decisions on both labelled sets are for scoring the agent; they stay out of the queue, and the agent never sees the decisions.
 
 ## Not for now
 
