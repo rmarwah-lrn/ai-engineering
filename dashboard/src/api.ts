@@ -176,6 +176,10 @@ export interface Measures {
   claims: number;
   decision_accuracy: number;
   accuracy: number;
+  precision: number | null;
+  recall: number | null;
+  kappa: number | null;
+  confusion: Record<DecisionKind, Record<DecisionKind, number>>;
   cost_of_mistakes: number;
   straight_through: number;
   cost_per_claim: number;

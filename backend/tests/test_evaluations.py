@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import db
+from backend import db, evaluations
 from backend.tests.test_runs import agent_answers
 
 EVALS = Path(__file__).parent.parent.parent / "data" / "evals"
@@ -108,6 +108,15 @@ def test_the_measures_match_ones_worked_out_by_hand(client, scripted_key):
     assert measures["claims"] == 6
     assert measures["decision_accuracy"] == pytest.approx(2 / 6)
     assert measures["accuracy"] == pytest.approx(1 / 6)
+    assert measures["precision"] == pytest.approx(2 / 3)  # claims 1, 2 and 5 approved
+    assert measures["recall"] == pytest.approx(2 / 3)  # claims 1, 2 and 3 to approve
+    # Chance agreement: (3x3 + 1x2 + 2x1) / 36 = 13/36, against 12/36 observed.
+    assert measures["kappa"] == pytest.approx(-1 / 23)
+    assert measures["confusion"] == {
+        "approve": {"approve": 2, "decline": 1, "refer": 0},
+        "decline": {"approve": 0, "decline": 0, "refer": 2},
+        "refer": {"approve": 1, "decline": 0, "refer": 0},
+    }
     assert measures["cost_of_mistakes"] == 0 + 50 + 1500 + 50 + 1200 + 50
     assert measures["straight_through"] == pytest.approx(4 / 6)
     assert measures["cost_per_claim"] == pytest.approx(0.03 / 6)
@@ -210,3 +219,25 @@ def test_a_start_reaches_the_agent_with_n_and_the_set(client, monkeypatch):
         ("/api/evaluations", '{"n":25,"evaluation_set":"held_out","tiny":true}')
     ]
     assert client.get("/api/evaluations").json() == []
+
+
+def test_precision_recall_and_kappa_are_none_when_they_cannot_be_worked_out():
+    claims = [
+        evaluations.score(
+            {
+                "decision": "decline",
+                "payout": 0.0,
+                "expected_decision": "decline",
+                "expected_payout": 0.0,
+                "cost": 0,
+                "seconds": 0,
+            }
+        )
+    ] * 2
+    measures = evaluations.measures(claims, 1.0)
+    assert (measures["precision"], measures["recall"], measures["kappa"]) == (
+        None,
+        None,
+        None,
+    )
+    assert measures["decision_accuracy"] == 1

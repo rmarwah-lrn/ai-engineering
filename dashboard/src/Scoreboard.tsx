@@ -1,7 +1,13 @@
 import { type SyntheticEvent, useEffect, useState } from "react";
 import { type Evaluation, type EvaluationSet, endpoints, post } from "./api";
 import { cost, duration, money, runLabels } from "./format";
-import { hasMeasures, percent, setName } from "./scores";
+import {
+  hasMeasures,
+  kappaText,
+  maybePercent,
+  percent,
+  setName,
+} from "./scores";
 import { useApi } from "./useApi";
 
 const MAX_AGENTS = 25;
@@ -79,12 +85,15 @@ function StartEvaluation({ onStarted }: Readonly<{ onStarted: () => void }>) {
 function MeasureCells({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
   const { measures } = evaluation;
   if (!hasMeasures(measures)) {
-    return <td colSpan={7}>No claims worked yet</td>;
+    return <td colSpan={10}>No claims worked yet</td>;
   }
   return (
     <>
       <td className="number mono">{percent(measures.decision_accuracy)}</td>
       <td className="number mono">{percent(measures.accuracy)}</td>
+      <td className="number mono">{maybePercent(measures.precision)}</td>
+      <td className="number mono">{maybePercent(measures.recall)}</td>
+      <td className="number mono">{kappaText(measures.kappa)}</td>
       <td className="number mono">{money(measures.cost_of_mistakes)}</td>
       <td className="number mono">{percent(measures.straight_through)}</td>
       <td className="number mono">{cost(measures.cost_per_claim)}</td>
@@ -138,6 +147,9 @@ export function Scoreboard() {
                   <th>Evaluation</th>
                   <th className="number wrap">Decision accuracy</th>
                   <th className="number wrap">Accuracy</th>
+                  <th className="number wrap">Precision</th>
+                  <th className="number wrap">Recall</th>
+                  <th className="number wrap">Kappa</th>
                   <th className="number wrap">Cost of mistakes</th>
                   <th className="number wrap">Straight through</th>
                   <th className="number wrap">Model cost per claim</th>

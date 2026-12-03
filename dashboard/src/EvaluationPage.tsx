@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
-import { type DecisionKind, type ScoredClaim, endpoints } from "./api";
+import {
+  type DecisionKind,
+  type Measures,
+  type ScoredClaim,
+  endpoints,
+} from "./api";
 import { cost, duration, label, money, runLabels } from "./format";
-import { hasMeasures, percent, setName } from "./scores";
+import {
+  hasMeasures,
+  kappaText,
+  maybePercent,
+  percent,
+  setName,
+} from "./scores";
 import { useApi } from "./useApi";
 
 const LIVE_MS = 2000;
@@ -16,6 +27,49 @@ function verdict(claim: ScoredClaim): [string, string] {
   if (claim.right) return ["Right", "status-decided"];
   if (claim.decision_right) return ["Wrong amount", "status-in_progress"];
   return ["Miss", "status-needs_handler"];
+}
+
+const DECISIONS: DecisionKind[] = ["approve", "decline", "refer"];
+
+function Confusion({ confusion }: Readonly<Pick<Measures, "confusion">>) {
+  return (
+    <section className="panel" aria-label="Confusion matrix">
+      <h2>Confusion matrix</h2>
+      <p className="muted">
+        Each row is the handler's decision and each column the agent's; the
+        diagonal is right. No decision counts as a referral.
+      </p>
+      <table className="confusion">
+        <thead>
+          <tr>
+            <th>Handler ↓ · Agent →</th>
+            {DECISIONS.map((agent) => (
+              <th key={agent} className="number">
+                {label(agent)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {DECISIONS.map((handler) => (
+            <tr key={handler}>
+              <th scope="row">{label(handler)}</th>
+              {DECISIONS.map((agent) => (
+                <td
+                  key={agent}
+                  className={
+                    agent === handler ? "number mono diagonal" : "number mono"
+                  }
+                >
+                  {confusion[handler][agent]}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
 }
 
 function ClaimRow({ claim }: Readonly<{ claim: ScoredClaim }>) {
@@ -99,6 +153,21 @@ export function EvaluationPage({
               {percent(measures.accuracy)} (the right decision, and the payout
               within a dollar)
             </dd>
+            <dt>Precision</dt>
+            <dd>
+              {maybePercent(measures.precision)} of the agent's approvals were
+              the handler's
+            </dd>
+            <dt>Recall</dt>
+            <dd>
+              {maybePercent(measures.recall)} of the handler's approvals were
+              the agent's
+            </dd>
+            <dt>Kappa</dt>
+            <dd>
+              {kappaText(measures.kappa)} (agreement beyond chance: 1 is
+              perfect, 0 no better than chance)
+            </dd>
             <dt>Cost of mistakes</dt>
             <dd>{money(measures.cost_of_mistakes)}</dd>
             <dt>Straight through</dt>
@@ -118,6 +187,7 @@ export function EvaluationPage({
           <p>No claims worked yet.</p>
         )}
       </section>
+      {hasMeasures(measures) && <Confusion confusion={measures.confusion} />}
       <section className="panel" aria-label="Claims">
         <h2>
           Claims{" "}

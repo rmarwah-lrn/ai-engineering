@@ -7,7 +7,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
-import type { Claim, Evaluation, EvaluationDetail, ScoredClaim } from "./api";
+import type {
+  Claim,
+  Evaluation,
+  EvaluationDetail,
+  Measures,
+  ScoredClaim,
+} from "./api";
 import { claim, fakeApi, history, policy } from "./fixtures";
 
 const evaluation: Evaluation = {
@@ -30,6 +36,14 @@ const evaluation: Evaluation = {
     claims: 5,
     decision_accuracy: 0.8,
     accuracy: 0.6,
+    precision: 0.75,
+    recall: 1,
+    kappa: 0.6875,
+    confusion: {
+      approve: { approve: 2, decline: 1, refer: 0 },
+      decline: { approve: 0, decline: 1, refer: 0 },
+      refer: { approve: 0, decline: 0, refer: 1 },
+    },
     cost_of_mistakes: 1550,
     straight_through: 0.8,
     cost_per_claim: 0.01,
@@ -106,9 +120,9 @@ it("lists the evaluations, newest first, with every measure", async () => {
   );
   const rows = await board.findAllByRole("row");
   expect(rows.map((row) => row.textContent)).toEqual([
-    "EvaluationDecision accuracyAccuracyCost of mistakesStraight throughModel cost per claimTime per claimRun time",
+    "EvaluationDecision accuracyAccuracyPrecisionRecallKappaCost of mistakesStraight throughModel cost per claimTime per claimRun time",
     "#13 Evaluation set Runningopenai/gpt-6-luna, reasoning low · 25 at onceNo claims worked yet",
-    "#12 Held-out set, tiny Finishedopenai/gpt-6-luna, reasoning low · 25 at once80%60%$1,550.0080%$0.010040.0s1m 00s",
+    "#12 Held-out set, tiny Finishedopenai/gpt-6-luna, reasoning low · 25 at once80%60%75%100%0.69$1,550.0080%$0.010040.0s1m 00s",
   ]);
   expect(board.getByRole("link", { name: "#12" }).getAttribute("href")).toBe(
     "#/scoreboard/12",
@@ -201,6 +215,17 @@ it("opens an evaluation to its claims, with the misses marked", async () => {
   const measures = within(screen.getByRole("region", { name: "Measures" }));
   expect(measures.getByText("$1,550.00")).toBeDefined();
   expect(measures.getByText(/60% \(the right decision/)).toBeDefined();
+  expect(measures.getByText(/75% of the agent's approvals/)).toBeDefined();
+  expect(measures.getByText(/0\.69 \(agreement beyond chance/)).toBeDefined();
+  const matrix = within(
+    screen.getByRole("region", { name: "Confusion matrix" }),
+  );
+  expect(matrix.getAllByRole("row").map((row) => row.textContent)).toEqual([
+    "Handler ↓ · Agent →ApproveDeclineRefer",
+    "Approve210",
+    "Decline010",
+    "Refer001",
+  ]);
 });
 
 it("shows an evaluation's copy with no sign-off form", async () => {
@@ -234,4 +259,23 @@ it("shows an evaluation's copy with no sign-off form", async () => {
       .getByRole("link", { name: "Back to evaluation #12" })
       .getAttribute("href"),
   ).toBe("#/scoreboard/12");
+});
+
+it("shows a dash for a measure that can't be worked out", async () => {
+  const noApprovals: Evaluation = {
+    ...evaluation,
+    measures: {
+      ...(evaluation.measures as Measures),
+      precision: null,
+      recall: null,
+      kappa: null,
+    },
+  };
+  vi.stubGlobal("fetch", vi.fn(fakeApi({ "/evaluations": [noApprovals] })));
+  render(<App />);
+  const board = within(
+    await screen.findByRole("region", { name: "Scoreboard" }),
+  );
+  const row = (await board.findAllByRole("row"))[1];
+  expect(row.textContent).toContain("80%60%–––$1,550.00");
 });

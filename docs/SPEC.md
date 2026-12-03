@@ -32,7 +32,7 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 - The agent's instructions, read only.
 - Each dispatch: its claims and where each stands, then a summary from our records of what was approved, declined and referred, each payout waiting for a sign-off, and each claim left for a handler or still in progress, with the dispatch's model cost and time.
 - The cost and time of every claim: the tokens and cost of each model call, and the time the agent spent working on it, leaving out any wait for a sign-off.
-- A scoreboard of evaluations: the agent on copies of our two labelled sets, scored against our handlers' decisions for accuracy, the cost of its mistakes, the straight-through rate, and model cost and time per claim.
+- A scoreboard of evaluations: the agent on copies of our two labelled sets, scored against our handlers' decisions for accuracy, precision, recall and kappa, with a confusion matrix, the cost of its mistakes, the straight-through rate, and model cost and time per claim.
 
 ## Rules
 

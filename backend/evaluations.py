@@ -1,5 +1,6 @@
 """Evaluations: the claim agents on copies of a labelled set, scored against the
-handlers' decisions with the measures from labs/week2day4.ipynb.
+handlers' decisions with the measures from labs/week2day1.ipynb and
+labs/week2day4.ipynb.
 
 Only the scoring here reads the answer key, and only once the copies are worked.
 """
@@ -20,6 +21,7 @@ router = APIRouter()
 WRONGFUL_DECLINE = 1500
 NEEDLESS_REFERRAL = 50
 PAYOUT_TOLERANCE = 1
+DECISIONS = ("approve", "decline", "refer")
 
 
 class NewEvaluation(BaseModel):
@@ -137,6 +139,36 @@ def scored_claims(conn: Any, evaluation: dict[str, Any]) -> list[dict[str, Any]]
     return [score(row) for row in rows]
 
 
+def share(hits: list[bool]) -> float | None:
+    """The share of hits, or None when there is nothing to count."""
+    return mean(hits) if hits else None
+
+
+def kappa(claims: list[dict[str, Any]]) -> float | None:
+    """Cohen's kappa: how much more often the agent agrees than chance would give."""
+    observed = mean(c["decision_right"] for c in claims)
+    expected = sum(
+        mean(c["scored_as"] == d for c in claims)
+        * mean(c["expected_decision"] == d for c in claims)
+        for d in DECISIONS
+    )
+    return None if expected == 1 else (observed - expected) / (1 - expected)
+
+
+def confusion(claims: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """How many claims of each handler's decision (rows) got each agent's (columns)."""
+    return {
+        handler: {
+            agent: sum(
+                c["expected_decision"] == handler and c["scored_as"] == agent
+                for c in claims
+            )
+            for agent in DECISIONS
+        }
+        for handler in DECISIONS
+    }
+
+
 def measures(claims: list[dict[str, Any]], run_seconds: float | None) -> dict[str, Any]:
     """The measures from our team's labs, for a whole evaluation."""
     if not claims:
@@ -145,6 +177,23 @@ def measures(claims: list[dict[str, Any]], run_seconds: float | None) -> dict[st
         "claims": len(claims),
         "decision_accuracy": mean(c["decision_right"] for c in claims),
         "accuracy": mean(c["right"] for c in claims),
+        # An approval is the positive, as in the labs.
+        "precision": share(
+            [
+                c["expected_decision"] == "approve"
+                for c in claims
+                if c["scored_as"] == "approve"
+            ]
+        ),
+        "recall": share(
+            [
+                c["scored_as"] == "approve"
+                for c in claims
+                if c["expected_decision"] == "approve"
+            ]
+        ),
+        "kappa": kappa(claims),
+        "confusion": confusion(claims),
         "cost_of_mistakes": sum(c["mistake_cost"] for c in claims),
         "straight_through": mean(c["scored_as"] != "refer" for c in claims),
         "cost_per_claim": mean(c["cost"] for c in claims),

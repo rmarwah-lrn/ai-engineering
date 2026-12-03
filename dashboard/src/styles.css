@@ -474,3 +474,12 @@ th.wrap {
   white-space: normal;
   min-width: 5.5rem;
 }
+
+table.confusion {
+  width: auto;
+}
+
+table.confusion td.diagonal {
+  font-weight: 700;
+  color: var(--accent-text);
+}
