@@ -34,6 +34,7 @@ class Job:
     on_step: OnStep
     max_turns: int = CLAIM_TURNS
     session: str = ""
+    claim_id: str = ""
 
 
 @dataclass

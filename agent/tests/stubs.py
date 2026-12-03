@@ -56,6 +56,8 @@ def messages(script: list[dict[str, Any]]):
     for turn in script:
         if "error" in turn:
             raise ModelFailure(turn["error"])
+        if "stop" in turn:  # the agent is stopped, as by Ctrl-C or a restart
+            raise KeyboardInterrupt
         yield AIMessage(
             content=turn.get("text", ""),
             tool_calls=[

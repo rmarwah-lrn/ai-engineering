@@ -82,7 +82,7 @@ def test_sign_off_pays_the_claim(client):
     assert claim["decision"]["paid_amount"] == 1250.0
     assert claim["decision"]["signed_off_by"] == "HND-01"
     paid_twice = client.post(f"{CLAIM}/payment", json={"amount": 1250.0})
-    assert paid_twice.status_code == 409
+    assert paid_twice.json()["decision"]["paid_amount"] == 1250.0
 
 
 def test_sign_off_needs_a_claim_waiting_for_it(client):
@@ -117,7 +117,28 @@ def test_unknown_decision_is_rejected(client):
 
 def test_a_claim_is_decided_once(client):
     decide(client)
-    assert decide(client).status_code == 409
+    assert decide(client, decision="decline").status_code == 409
+    assert decide(client, payout=400.0).status_code == 409
+
+
+def test_the_same_decision_again_returns_the_claim(client):
+    decide(client, payout=1250.0)
+    again = decide(client, payout=1250.0)
+    assert again.status_code == 200
+    assert again.json()["status"] == "awaiting_signoff"
+    assert again.json()["decision"]["payout"] == 1250.0
+    assert client.get("/api/summary").json()["decisions"]["approve"] == 1
+
+
+def test_a_second_payment_returns_the_claim_and_pays_nothing_more(client):
+    decide(client)
+    client.post(f"{CLAIM}/payment", json={"amount": 420.0})
+    again = client.post(f"{CLAIM}/payment", json={"amount": 420.0})
+    assert again.status_code == 200
+    assert again.json()["decision"]["paid_amount"] == 420.0
+    assert client.get("/api/summary").json()["money"]["paid"] == 420.0
+    wrong = client.post(f"{CLAIM}/payment", json={"amount": 840.0})
+    assert wrong.status_code == 409
 
 
 def test_instructions_for_both_agents(client):
@@ -346,8 +367,11 @@ def test_a_released_claim_is_never_decided_or_paid_twice(client):
     decide(client, payout=420.0)
     client.post(f"{CLAIM}/payment", json={"amount": 420.0})
     assert client.post(f"{CLAIM}/release").status_code == 409
-    assert decide(client).status_code == 409
-    assert client.post(f"{CLAIM}/payment", json={"amount": 420.0}).status_code == 409
+    assert decide(client).json()["status"] == "decided"
+    assert decide(client, decision="decline").status_code == 409
+    paid = client.post(f"{CLAIM}/payment", json={"amount": 420.0}).json()
+    assert paid["decision"]["paid_amount"] == 420.0
+    assert client.get("/api/summary").json()["money"]["paid"] == 420.0
 
 
 def test_startup_adds_attempts_to_an_older_database(tmp_path, monkeypatch):

@@ -23,6 +23,7 @@ def offline(monkeypatch):
 def requests_made(tmp_path, monkeypatch):
     """Point the agent at a freshly seeded backend and log the paths it calls."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
+    monkeypatch.setenv("UNDERCOVER_CHECKPOINTS", str(tmp_path / "checkpoints.db"))
     monkeypatch.delenv("AGENT_IMPL", raising=False)
     monkeypatch.delenv("MODEL_NAME", raising=False)
     db.seed()

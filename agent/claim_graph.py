@@ -51,6 +51,7 @@ class Claims:
 
     read: Callable[[str], dict[str, Any]]
     pay: Callable[[str], str]
+    durable: bool = True  # saved after every step; a dry run keeps nothing
 
 
 def cost_of(message: AIMessage) -> float:
@@ -186,11 +187,11 @@ def build(
     return builder.compile(checkpointer=checkpointer)
 
 
-def start(job: Job, claim_id: str) -> ClaimState:
+def start(job: Job) -> ClaimState:
     """The first state of a claim's thread."""
     return {
         "messages": [HumanMessage(job.prompt)],
-        "claim_id": claim_id,
+        "claim_id": job.claim_id,
         "model_calls": 0,
         "status": "working",
     }

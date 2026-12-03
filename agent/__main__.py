@@ -14,9 +14,9 @@ def main(args: list[str], models: harness.Models | None = None) -> None:
     parser.add_argument("--limit", type=int, help="the most claims a run may start")
     options = parser.parse_args(args)
     models = models or harness.Models()
-    for claim_id in api.recover_stuck_claims():
-        print(f"{claim_id}: released, a run stopped while working on it")
     print(f"({implementation()}, {model_name()})")
+    for line in harness.carry_on_all(models):
+        print(line)
     if options.claim_ids:
         for claim_id in options.claim_ids:
             print(harness.work_one(claim_id, models.claim(claim_id)))

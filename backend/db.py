@@ -59,7 +59,6 @@ Table(
     Column("status", Text, nullable=False),
     Column("data", Text, nullable=False),
     zero("attempts", Integer),
-    Column("thread_id", Text),
 )
 Table(
     "policies",
@@ -217,7 +216,7 @@ LATER_COLUMNS = {
         "output_tokens": "INTEGER NOT NULL DEFAULT 0",
         "cost": "FLOAT NOT NULL DEFAULT 0",
     },
-    "claims": {"attempts": "INTEGER NOT NULL DEFAULT 0", "thread_id": "TEXT"},
+    "claims": {"attempts": "INTEGER NOT NULL DEFAULT 0"},
     "decisions": {"signed_off_at": "TIMESTAMP", "paid_at": "TIMESTAMP"},
 }
 

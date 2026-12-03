@@ -75,11 +75,7 @@ class QueueRun:
                 f"The cap of {self.cap} claims is reached, so {claim_id} stays waiting."
             )
         self.started.add(claim_id)
-        # A fresh context, so the claim's trace is its own and not part of the
-        # queue agent's.
-        line = contextvars.Context().run(
-            work_one, claim_id, self.models.claim(claim_id)
-        )
+        line = work_one(claim_id, self.models.claim(claim_id))
         print(line)
         return line
 
@@ -123,8 +119,28 @@ def ignore(step: Step) -> None:
 
 def work_one(claim_id: str, llm: Any = None) -> str:
     """Work one claim with a fresh claim agent and describe the result in a line."""
+    return contextvars.Context().run(attempt, main.run, claim_id, llm)
+
+
+def carry_on(claim_id: str, llm: Any = None) -> str:
+    """Carry on with a claim a stopped run or a sign-off left in progress."""
+    return contextvars.Context().run(attempt, main.carry_on, claim_id, llm)
+
+
+def carry_on_all(models: "Models") -> list[str]:
+    """Carry on with every claim left in progress, before a run starts."""
+    return [
+        carry_on(c["claim_id"], models.claim(c["claim_id"]))
+        for c in api.fetch("/claims")
+        if c["status"] == "in_progress"
+    ]
+
+
+def attempt(work: Callable[[str, Any], str], claim_id: str, llm: Any) -> str:
+    """Work a claim and describe the result in a line. Each claim runs in a fresh
+    context, so its trace is its own and not part of the queue agent's."""
     try:
-        main.run(claim_id, llm)
+        reply = work(claim_id, llm)
     except Exception as error:  # a failed claim must never stop the run
         status = api.fetch(f"/claims/{claim_id}")["status"]
         after = {
@@ -134,6 +150,8 @@ def work_one(claim_id: str, llm: Any = None) -> str:
         return (
             f"{claim_id}: failed ({type(error).__name__}: {str(error)[:LINE]}). {after}"
         )
+    if reply == main.RELEASED:
+        return f"{claim_id}: released, a run stopped while working on it."
     claim = api.fetch(f"/claims/{claim_id}")
     decision = claim["decision"]
     if decision is None:
@@ -146,8 +164,21 @@ def work_one(claim_id: str, llm: Any = None) -> str:
     return f"{claim_id}: {decision['decision']} ${decision['payout']:,.2f}.{signoff}"
 
 
+def finish_stopped_run() -> None:
+    """Finish a queue run that was stopped before it could finish itself."""
+    latest = api.fetch("/queue-runs/latest")
+    if latest and latest["status"] == "running":
+        end = {
+            "status": "failed",
+            "summary": "Stopped before it finished; finished by the next run.",
+        }
+        totals = {k: latest[k] for k in ("input_tokens", "output_tokens", "cost")}
+        api.send(f"/queue-runs/{latest['run_id']}/finish", {**end, **totals})
+
+
 def run_queue(cap: int, models: Models) -> dict[str, Any]:
     """Run the queue agent over the waiting claims, capped, and finish the run."""
+    finish_stopped_run()
     run_id = api.send(
         "/queue-runs",
         {

@@ -8,12 +8,13 @@ from typing import Any, Literal
 from agents import OpenAIChatCompletionsModel
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from langgraph.types import Command
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 
-from agent import api, claim_graph, langchain_agent, openai_agent, tracing
+from agent import api, checkpoints, claim_graph, langchain_agent, openai_agent, tracing
 from agent.claim_graph import Claims
-from agent.usage import Job, Outcome, Step, describe
+from agent.usage import Job, OnStep, Outcome, Step, describe
 
 load_dotenv(override=True)
 
@@ -75,29 +76,54 @@ def execute(job: Job, impl: str, llm: Any, instructions: str) -> Outcome:
     return langchain_agent.run(job, instructions, llm or model())
 
 
-def pay_if_due(job: Job, claim_id: str, claims: Claims) -> None:
+def pay_if_due(job: Job, claims: Claims) -> None:
     """Pay an approval that needs no sign-off, as the graph's pay step does."""
-    if claim_graph.next_step(claims.read(claim_id)) == "pay":
-        started = time.perf_counter()
-        result = claims.pay(claim_id)
-        seconds = time.perf_counter() - started
-        job.on_step(Step("tool", describe("pay", claim_id, result), seconds))
+    if claim_graph.next_step(claims.read(job.claim_id)) == "pay":
+        pay_now(job, claims)
 
 
-def work(job: Job, claim_id: str, impl: str, llm: Any, claims: Claims) -> Outcome:
-    """Work one claim: the graph on LangChain, or the Agents SDK then the payment."""
+def pay_now(job: Job, claims: Claims) -> None:
+    """Pay a claim through the backend and record the step."""
+    started = time.perf_counter()
+    result = claims.pay(job.claim_id)
+    seconds = time.perf_counter() - started
+    job.on_step(Step("tool", describe("pay", job.claim_id, result), seconds))
+
+
+Start = Literal["fresh", "carry_on"]
+
+
+def resume_point(graph: Any, job: Job, claims: Claims) -> Command | None:
+    """Where a saved thread carries on: past a sign-off, or from its last step."""
+    config: Any = {"configurable": {"thread_id": job.thread_id}}
+    if graph.get_state(config).interrupts:
+        decision = claims.read(job.claim_id)["decision"]
+        return Command(resume={"handler_id": decision["signed_off_by"]})
+    return None
+
+
+def work(job: Job, impl: str, llm: Any, claims: Claims, start: Start) -> Outcome:
+    """Work one claim: the graph on LangChain, saved after every step, or the
+    Agents SDK and then the payment."""
     instructions = api.get_instructions("claim")
     if impl == "openai":
         outcome = execute(job, impl, llm, instructions)
-        pay_if_due(job, claim_id, claims)
+        pay_if_due(job, claims)
         return outcome
-    graph = claim_graph.build(llm or model(), instructions, job, claims)
+    saver = checkpoints.saver() if claims.durable else None
+    graph = claim_graph.build(llm or model(), instructions, job, claims, saver)
+    if start == "fresh":
+        if saver:
+            saver.delete_thread(job.thread_id)
+        graph_input = claim_graph.start(job)
+    else:
+        graph_input = resume_point(graph, job, claims)
     return claim_graph.run(
         graph,
         job,
-        claim_graph.start(job, claim_id),
+        graph_input,
         tracing.callbacks(),
-        tracing.claim_session(claim_id, job.thread_id),
+        tracing.claim_session(job.claim_id, job.thread_id),
     )
 
 
@@ -109,23 +135,62 @@ def stopped(error: Exception) -> Step:
     return Step("note", f"Stopped: {type(error).__name__}: {str(error)[:300]}")
 
 
-def run(claim_id: str, llm: Any = None) -> str:
-    """Run the claim agent on one claim, record its steps and stats, return its reply.
+def thread_of(claim: dict[str, Any]) -> str:
+    """Each attempt at a claim has its own thread, kept across a restart."""
+    return f"{claim['claim_id']}-attempt-{claim['attempts'] + 1}"
 
-    Each attempt has its own thread. A run that fails, or ends without a decision,
-    counts a failed attempt.
-    """
-    impl = implementation()
-    thread_id = f"{claim_id}-attempt-{api.read_claim(claim_id)['attempts'] + 1}"
-    api.start_claim(claim_id)
-    started = time.perf_counter()
+
+def recorder(claim_id: str) -> OnStep:
+    """Record each step on the claim."""
 
     def on_step(step: Step) -> None:
         api.record_step(claim_id, asdict(step))
 
+    return on_step
+
+
+def run(claim_id: str, llm: Any = None) -> str:
+    """Start a fresh attempt at a waiting claim; return the agent's reply."""
+    thread_id = thread_of(api.read_claim(claim_id))
+    api.start_claim(claim_id)
+    return attempt(claim_id, thread_id, llm, "fresh")
+
+
+def carry_on(claim_id: str, llm: Any = None) -> str:
+    """Carry on with a claim left in progress by a stopped run or a sign-off.
+
+    A saved thread carries on from its last step, without counting an attempt. A
+    signed-off claim with no saved thread is paid. Any other claim is released,
+    counting an attempt, and starts afresh later.
+    """
+    claim = api.read_claim(claim_id)
+    thread_id = thread_of(claim)
+    if implementation() == "langchain" and checkpoints.has_thread(thread_id):
+        return attempt(claim_id, thread_id, llm, "carry_on")
+    job = Job("", thread_id, [], recorder(claim_id), claim_id=claim_id)
+    if claim["decision"] and claim["decision"]["signed_off_by"]:
+        pay_now(job, API_CLAIMS)
+        return "Paid after the sign-off."
+    job.on_step(Step("note", "Released: a run stopped while working on this claim"))
+    api.release_claim(claim_id)
+    return RELEASED
+
+
+RELEASED = "Released: a run stopped while working on it."
+
+
+def attempt(claim_id: str, thread_id: str, llm: Any, start: Start) -> str:
+    """Run the claim agent on one claim, record its steps and stats, return its reply.
+
+    A run that fails, or ends without a decision, counts a failed attempt. A run
+    that is stopped, such as by Ctrl-C, leaves the claim in progress to carry on.
+    """
+    impl = implementation()
+    started = time.perf_counter()
+    on_step = recorder(claim_id)
     try:
-        job = Job(f"Claim {claim_id}", thread_id, api.TOOLS, on_step)
-        outcome = work(job, claim_id, impl, llm, API_CLAIMS)
+        job = Job(f"Claim {claim_id}", thread_id, api.TOOLS, on_step, claim_id=claim_id)
+        outcome = work(job, impl, llm, API_CLAIMS, start)
     except Exception as error:
         on_step(stopped(error))
         api.release_claim(claim_id)
@@ -142,7 +207,7 @@ def run(claim_id: str, llm: Any = None) -> str:
             "cost": outcome.cost,
         },
     )
-    if api.fetch(f"/claims/{claim_id}")["status"] == "in_progress":
+    if api.read_claim(claim_id)["status"] == "in_progress":
         on_step(Step("note", "Stopped: the agent finished without a decision"))
         api.release_claim(claim_id)
     return outcome.reply

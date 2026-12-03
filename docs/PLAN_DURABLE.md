@@ -87,16 +87,16 @@ Success criteria:
 ## Phase 4: Work survives a restart, and nothing happens twice
 
 - The graph is compiled with LangGraph's Postgres checkpointer (`PostgresSaver`, synchronous, in the `undercover` schema, from the same pool limit) and run with `durability="sync"`. Without `DATABASE_URL`, the agent uses LangGraph's SQLite checkpointer on a local file, so the tests and local runs stay offline.
-- A claim's thread id stays the same across a restart. A run that finds a claim `in_progress` with a saved thread carries on from its last checkpoint (`invoke(None, ...)`), without counting an attempt. A claim that failed with an error is still released and starts afresh, with a new thread.
+- A claim's thread id is named after its attempt, such as `CLM-1001-attempt-1`, so it stays the same across a restart and a fresh attempt gets a fresh thread (an old thread of the same name, from before a reseed, is cleared first). A run that finds a claim `in_progress` with a saved thread carries on from its last checkpoint (`invoke(None, ...)`), without counting an attempt. A claim that failed with an error is still released and starts afresh, with a new thread.
 - A queue run that was stopped (`running` with no live process) is finished by the next run.
 - The backend treats a repeat of the same decision, or of a payment already made, as done and returns the claim; a different decision on a decided claim is still refused (409).
 
 Success criteria:
 
-- [ ] pytest: a claim stopped after its first steps (a stub model that raises a `KeyboardInterrupt` partway) carries on from its last checkpoint the next time, with the same thread, the attempts unchanged and one decision.
-- [ ] pytest: a claim that fails with an error starts afresh on a new thread, with its attempt counted.
-- [ ] pytest: the same decision twice returns the claim; a different one is refused; a second payment returns the claim and pays nothing more.
-- [ ] pytest: a queue run left `running` is finished by the next run.
+- [x] pytest: a claim stopped after its first steps (a stub model that raises a `KeyboardInterrupt` partway) carries on from its last checkpoint the next time, with the same thread, the attempts unchanged and one decision.
+- [x] pytest: a claim that fails with an error starts afresh on a new thread, with its attempt counted.
+- [x] pytest: the same decision twice returns the claim; a different one is refused; a second payment returns the claim and pays nothing more.
+- [x] pytest: a queue run left `running` is finished by the next run.
 - [ ] Live: a run killed after a claim's first steps carries on with the same thread the next time, with the attempts unchanged and one decision.
 - [ ] `npm run check` passes with `.env` moved out of the way.
 

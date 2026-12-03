@@ -162,6 +162,19 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     }
 
 
+def claim_record(conn: Connection, claim_id: str) -> dict[str, Any]:
+    """A claim's status, attempts and decision: what a repeated step returns."""
+    row = (
+        db.row(
+            conn,
+            "SELECT status, attempts FROM claims WHERE claim_id = :claim_id",
+            claim_id=claim_id,
+        )
+        or {}
+    )
+    return {"claim_id": claim_id, **row, "decision": decision_of(conn, claim_id)}
+
+
 @app.get("/api/policies/{policy_id}", operation_id="get_policy")
 def get_policy(policy_id: str, conn: Db) -> dict[str, Any]:
     """Get a policy with its plan's limits and the details of its add-ons."""
@@ -427,11 +440,18 @@ def record_step(claim_id: str, step: Step, conn: Db) -> dict[str, str]:
 
 
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
-def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, str]:
-    """Record the decision on a claim: approve with a payout, decline or refer."""
-    if status_of(conn, claim_id) not in ("waiting", "in_progress"):
-        raise HTTPException(409, f"{claim_id} already has a decision")
+def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, Any]:
+    """Record the decision on a claim once; the same decision again is done already."""
+    status = status_of(conn, claim_id)
     payout = round(decision.payout, 2) if decision.decision == "approve" else 0.0
+    if status not in ("waiting", "in_progress"):
+        recorded = decision_of(conn, claim_id)
+        if recorded and (recorded["decision"], recorded["payout"]) == (
+            decision.decision,
+            payout,
+        ):
+            return claim_record(conn, claim_id)
+        raise HTTPException(409, f"{claim_id} already has a decision")
     db.run(
         conn,
         "INSERT INTO decisions (claim_id, decision, payout, reasons, policy_section)"
@@ -462,15 +482,15 @@ def calculate_payout(claim_id: str, request: PayoutRequest, conn: Db) -> Payout:
 
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
 def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
-    """Pay an approved claim its payout."""
+    """Pay an approved claim its payout once; paying again is done already."""
     status_of(conn, claim_id)
     decision = decision_of(conn, claim_id)
     if decision is None or decision["decision"] != "approve":
         raise HTTPException(409, f"{claim_id} is not approved")
-    if decision["paid_amount"] is not None:
-        raise HTTPException(409, f"{claim_id} is already paid")
     if round(payment.amount, 2) != decision["payout"]:
         raise HTTPException(409, f"The amount must be the payout, {decision['payout']}")
+    if decision["paid_amount"] is not None:
+        return claim_record(conn, claim_id)
     if decision["payout"] > approval_limit(conn) and not decision["signed_off_by"]:
         raise HTTPException(409, "This payout needs a handler's sign-off first")
     db.run(
