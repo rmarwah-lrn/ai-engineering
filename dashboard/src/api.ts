@@ -49,6 +49,7 @@ export interface Claim {
   amount_claimed: number;
   documents: { name: string; type: string; content: string }[];
   status: Status;
+  evaluation_id: number | null;
   decision: Decision | null;
   runs: Run[];
 }
@@ -169,6 +170,45 @@ export interface Dispatch {
   summary: RunSummary | null;
 }
 
+export type EvaluationSet = "evaluation" | "held_out";
+
+export interface Measures {
+  claims: number;
+  decision_accuracy: number;
+  accuracy: number;
+  cost_of_mistakes: number;
+  straight_through: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+  run_seconds: number | null;
+}
+
+export interface ScoredClaim {
+  claim_id: string;
+  copy_of: string;
+  status: Status;
+  decision: DecisionKind | null;
+  payout: number | null;
+  reasons: string | null;
+  expected_decision: DecisionKind;
+  expected_payout: number;
+  scored_as: DecisionKind;
+  decision_right: boolean;
+  right: boolean;
+  mistake_cost: number;
+  cost: number;
+  seconds: number;
+}
+
+export interface Evaluation extends Omit<Dispatch, "claims" | "summary"> {
+  evaluation_set: EvaluationSet;
+  measures: Measures | Record<string, never>;
+}
+
+export interface EvaluationDetail extends Evaluation {
+  claims: ScoredClaim[];
+}
+
 export interface Handler {
   handler_id: string;
   name: string;
@@ -188,6 +228,8 @@ export const endpoints = {
   queue: endpoint<QueueEntry[]>("/claims"),
   summary: endpoint<Summary>("/summary"),
   latestDispatch: endpoint<Dispatch | null>("/dispatches/latest"),
+  evaluations: endpoint<Evaluation[]>("/evaluations"),
+  evaluation: (id: string) => endpoint<EvaluationDetail>(`/evaluations/${id}`),
   comparisons: endpoint<Comparison[]>("/comparisons"),
   claim: (id: string) => endpoint<Claim>(`/claims/${id}`),
   steps: (id: string) => endpoint<Step[]>(`/claims/${id}/steps`),

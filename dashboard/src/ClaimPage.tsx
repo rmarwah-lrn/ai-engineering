@@ -35,7 +35,13 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
   return (
     <>
       <header className="claim-header">
-        <a href="#/">Back to the queue</a>
+        {claim.evaluation_id === null ? (
+          <a href="#/">Back to the queue</a>
+        ) : (
+          <a href={`#/scoreboard/${String(claim.evaluation_id)}`}>
+            Back to evaluation #{claim.evaluation_id}
+          </a>
+        )}
         <h2>
           <span className="mono">{claim.claim_id}</span> {claim.summary}
         </h2>
@@ -43,12 +49,22 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
       </header>
       <div className="columns">
         <div>
-          <SignOff
-            claim={claim}
-            onSignedOff={() => {
-              setRefresh((n) => n + 1);
-            }}
-          />
+          {claim.evaluation_id === null ? (
+            <SignOff
+              claim={claim}
+              onSignedOff={() => {
+                setRefresh((n) => n + 1);
+              }}
+            />
+          ) : (
+            <section className="panel" aria-label="Evaluation copy">
+              <p>
+                A copy of {claim.claim_id.replace(/^EV\d+-/, "")} for evaluation
+                #{claim.evaluation_id}. It never shows in the queue, and nobody
+                signs it off: an approval held for sign-off counts as finished.
+              </p>
+            </section>
+          )}
           <DecisionPanel claim={claim} />
           <Runs runs={claim.runs} />
           <Steps claimId={claimId} refresh={refresh} />

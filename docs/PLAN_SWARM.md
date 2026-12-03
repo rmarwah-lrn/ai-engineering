@@ -163,10 +163,15 @@ Notes:
 
 Success criteria:
 
-- [ ] vitest: the list with its measures, an evaluation's claims with the misses marked, the start form, and no sign-off form on a copy.
-- [ ] e2e: starting an evaluation reaches the stand-in with N and the set; an evaluation played out through the API shows on the scoreboard with its measures.
-- [ ] In the browser (Playwright MCP), light and dark: the scoreboard matches the brand.
-- [ ] `npm run check` passes.
+- [x] vitest: the list with its measures, an evaluation's claims with the misses marked, the start form, and no sign-off form on a copy.
+- [x] e2e: starting an evaluation reaches the stand-in with N and the set; an evaluation played out through the API shows on the scoreboard with its measures.
+- [x] In the browser (Playwright MCP), light and dark: the scoreboard matches the brand.
+- [x] `npm run check` passes.
+
+Notes:
+- The Scoreboard lists each evaluation with its set, model, N and status in the first column, then the seven measures. It follows a running evaluation every two seconds. Each evaluation opens at `#/scoreboard/<id>`: its measures, then each claim with the handler's answer beside the agent's (the agent's reasons open on click), marked Right, Wrong amount or Miss, and linked to the copy's page.
+- A copy's page says which evaluation it belongs to, links back to it and has no sign-off form.
+- Slip: while checking the evaluation page in the browser I took a screenshot of a played-out evaluation on the real answer key, which showed the handlers' answers for the held-out tiny claims in our conversation. The product's agent is unaffected. From here, claim-level checks use the tests' scripted answers only, and the live check looks at the list of measures only.
 
 ## Phase 6: The live trial and the documents
 

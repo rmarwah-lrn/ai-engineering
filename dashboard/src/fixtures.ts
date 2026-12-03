@@ -71,6 +71,7 @@ export const claim: Claim = {
     { name: "Hotel receipt", type: "receipt", content: "Total paid: $245.00." },
   ],
   status: "decided",
+  evaluation_id: null,
   decision: {
     decision: "approve",
     payout: 1250,

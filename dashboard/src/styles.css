@@ -461,3 +461,16 @@ button:disabled {
   vertical-align: middle;
   margin-left: 0.5rem;
 }
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+tr.miss td:first-child {
+  box-shadow: inset 4px 0 0 var(--raspberry);
+}
+
+th.wrap {
+  white-space: normal;
+  min-width: 5.5rem;
+}
