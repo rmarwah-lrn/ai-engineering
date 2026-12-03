@@ -1,4 +1,4 @@
-import type { Status } from "./api";
+import type { RunStatus, Status } from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -26,6 +26,19 @@ export const statusLabels: Record<Status, string> = {
   decided: "Decided",
   needs_handler: "Left for a handler",
 };
+
+export const runLabels: Record<RunStatus, string> = {
+  running: "Running",
+  finished: "Finished",
+  stopped: "Stopped",
+};
+
+export function duration(seconds: number): string {
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return `${String(minutes)}m ${String(rest).padStart(2, "0")}s`;
+}
 
 export function label(snakeCase: string): string {
   const words = snakeCase.replaceAll("_", " ");

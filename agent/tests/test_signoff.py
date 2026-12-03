@@ -3,14 +3,15 @@ from fastapi.testclient import TestClient
 
 from agent import api, checkpoints, harness, main, service
 from agent.harness import Models
+from agent.tests.conftest import service_client
 from agent.tests.stubs import stub
-from backend import main as backend
+from backend import agent_service as calls
 
 
 @pytest.fixture
 def agent_service(requests_made, monkeypatch):
     """The backend calls the agent's service in-process, which can't call a model."""
-    monkeypatch.setattr(backend, "agent", lambda: TestClient(service.app))
+    monkeypatch.setattr(calls, "client", service_client)
     monkeypatch.setattr(service, "models", Models(claim=lambda c: stub("langchain", 0)))
     return requests_made
 

@@ -116,13 +116,20 @@ Notes:
 
 Success criteria:
 
-- [ ] pytest: a second start while one is running is refused with 409; a start with the service down is reported as 503 and changes nothing.
-- [ ] pytest: the summary matches the records (a stub dispatch with an approval, a decline, a referral, a held payout and a claim left for a handler).
-- [ ] pytest: a run left running when the service starts is marked stopped.
-- [ ] vitest: the run panel's choice of N, the start, the claims' progress, the summary and the refusal.
-- [ ] e2e: starting a dispatch on the dashboard reaches the stand-in for the agent's service on port 8003 with N.
-- [ ] In the browser (Playwright MCP), light and dark: the run panel matches the brand.
-- [ ] `npm run check` passes.
+- [x] pytest: a second start while one is running is refused with 409; a start with the service down is reported as 503 and changes nothing.
+- [x] pytest: the summary matches the records (a stub dispatch with an approval, a decline, a referral, a held payout and a claim left for a handler).
+- [x] pytest: a run left running when the service starts is marked stopped.
+- [x] vitest: the run panel's choice of N, the start, the claims' progress, the summary and the refusal.
+- [x] e2e: starting a dispatch on the dashboard reaches the stand-in for the agent's service on port 8003 with N.
+- [x] In the browser (Playwright MCP), light and dark: the run panel matches the brand.
+- [x] `npm run check` passes.
+
+Notes:
+- The backend's calls to the agent's service moved into `backend/agent_service.py`: the sign-off's resume and the start. A refusal from the service (409) is passed on with its reason, and a service that can't be reached is a 503 that says to start it with `npm run dev`.
+- The service holds a lock while a run goes, and runs it in a thread of its own. At startup it waits up to a minute for the backend, then marks any run left running as stopped; no run can start until that's done. A dispatch that fails partway is marked stopped and the reason is logged.
+- The run panel shows the dispatch's claims in the order chosen, with their status and decision; the time from start to finish and the agents' working time; and the summary from our records once it's over. The dashboard now shows the backend's reason when it refuses a post.
+- The tests reach the service in-process through a client that doesn't run its startup on every call; a real `httpx.Client` never does.
+- Checked in the browser on a local SQLite backend with a sample dispatch, light and dark.
 
 ## Phase 4: Evaluations
 

@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import db, main
+from backend import agent_service, db
 from backend.main import INSTRUCTIONS, app
 
 CLAIM = "/api/claims/CLM-1001"
@@ -96,16 +96,16 @@ def test_sign_off_records_who_and_when_and_leaves_the_payment_to_the_agent(clien
 def test_a_sign_off_reaches_the_agent_once_it_is_saved(client, monkeypatch):
     seen = []
 
-    def agent_service(request):
+    def the_agent(request):
         # The sign-off is already saved when the agent hears of it.
         seen.append((request.url.path, client.get(CLAIM).json()["status"]))
         return httpx.Response(200, json={"status": "resuming"})
 
     monkeypatch.setattr(
-        main,
-        "agent",
+        agent_service,
+        "client",
         lambda: httpx.Client(
-            base_url="http://agent", transport=httpx.MockTransport(agent_service)
+            base_url="http://agent", transport=httpx.MockTransport(the_agent)
         ),
     )
     decide(client, payout=1250.0)

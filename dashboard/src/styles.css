@@ -405,6 +405,45 @@ button:disabled {
   margin-top: 0.3rem;
 }
 
+.run-claims {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 2 22rem;
+}
+
+.run-claims li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.35rem 0;
+  break-inside: avoid;
+}
+
+.run-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.run-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 1rem 0 0;
+}
+
+.run-summary dt {
+  font-weight: 600;
+}
+
+.run-summary dd {
+  margin: 0;
+}
+
 .run-stopped {
   background: var(--raspberry);
   color: #ffffff;
@@ -421,9 +460,4 @@ button:disabled {
 .panel h2 .badge {
   vertical-align: middle;
   margin-left: 0.5rem;
-}
-
-.run-summary {
-  margin-bottom: 0;
-  white-space: pre-wrap;
 }

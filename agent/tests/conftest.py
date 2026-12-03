@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import api
+from agent import api, service
 from backend import db
 from backend.main import app
 
@@ -44,3 +44,19 @@ def implementation(request, requests_made, monkeypatch):
     """Run the test on each implementation."""
     monkeypatch.setenv("AGENT_IMPL", request.param)
     return request.param
+
+
+class ServiceClient(TestClient):
+    """The agent's service in-process, as the backend reaches it: each call is a
+    request, not a start of the service, so its startup doesn't run."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+
+
+def service_client():
+    """A client for the agent's service, in place of the backend's."""
+    return ServiceClient(service.app)

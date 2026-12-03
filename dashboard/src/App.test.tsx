@@ -36,7 +36,7 @@ it("shows the queue with each claim's status", async () => {
 });
 
 it("says when the queue cannot load", async () => {
-  serve({});
+  serve({ "/dispatches/latest": null });
   render(<App />);
   expect((await screen.findByRole("alert")).textContent).toContain("404");
 });

@@ -3,12 +3,12 @@
 import itertools
 
 import pytest
-from fastapi.testclient import TestClient
 
 from agent import api, main, service, tracing
 from agent.harness import Models
+from agent.tests.conftest import service_client
 from agent.tests.stubs import stub
-from backend import main as backend
+from backend import agent_service as calls
 
 
 def new_dispatch(n=3):
@@ -74,7 +74,7 @@ def clock(monkeypatch):
 
 
 def test_time_leaves_out_the_wait_for_a_sign_off(requests_made, clock, monkeypatch):
-    monkeypatch.setattr(backend, "agent", lambda: TestClient(service.app))
+    monkeypatch.setattr(calls, "client", service_client)
     monkeypatch.setattr(service, "models", Models(claim=lambda c: stub("langchain", 0)))
     dispatch_id = new_dispatch()
     main.run("CLM-1001", stub("langchain", 1250.0), dispatch_id)

@@ -1,11 +1,12 @@
 """Dispatches and evaluations: runs of the claim agents, with their cost and time."""
 
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from backend import db
+from backend import agent_service, db
 from backend.db import Db
 
 router = APIRouter()
@@ -22,6 +23,18 @@ class NewRun(BaseModel):
     tiny: bool
 
 
+def moment(value: datetime | str) -> datetime:
+    """A time from the database: Postgres gives a datetime, SQLite a string."""
+    return value if isinstance(value, datetime) else datetime.fromisoformat(value)
+
+
+def run_seconds(run: dict[str, Any]) -> float | None:
+    """How long a run took from start to finish, or None while it runs."""
+    if run["finished_at"] is None:
+        return None
+    return (moment(run["finished_at"]) - moment(run["started_at"])).total_seconds()
+
+
 def find_run(conn: Any, dispatch_id: int) -> dict[str, Any]:
     """Return a run's record, or raise 404."""
     run = db.row(
@@ -29,7 +42,40 @@ def find_run(conn: Any, dispatch_id: int) -> dict[str, Any]:
     )
     if run is None:
         raise HTTPException(404, f"Run {dispatch_id} not found")
-    return {**run, "tiny": bool(run["tiny"])}
+    return {**run, "tiny": bool(run["tiny"]), "seconds": run_seconds(run)}
+
+
+def run_claims(conn: Any, dispatch_id: int) -> list[dict[str, Any]]:
+    """A run's claims in the order it chose them, with where each stands now."""
+    return db.rows(
+        conn,
+        "SELECT r.claim_id, c.status, c.attempts, d.decision, d.payout,"
+        " d.paid_amount FROM dispatch_claims r"
+        " JOIN claims c USING (claim_id)"
+        " LEFT JOIN decisions d USING (claim_id)"
+        " WHERE r.dispatch_id = :id ORDER BY r.position",
+        id=dispatch_id,
+    )
+
+
+def summary(claims: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a dispatch did, built from our records with no model."""
+    decided = [c for c in claims if c["decision"]]
+    return {
+        "decisions": {
+            kind: sum(c["decision"] == kind for c in decided)
+            for kind in ("approve", "decline", "refer")
+        },
+        "awaiting_signoff": [
+            {"claim_id": c["claim_id"], "payout": c["payout"]}
+            for c in claims
+            if c["status"] == "awaiting_signoff"
+        ],
+        "needs_handler": [
+            c["claim_id"] for c in claims if c["status"] == "needs_handler"
+        ],
+        "in_progress": [c["claim_id"] for c in claims if c["status"] == "in_progress"],
+    }
 
 
 def totals(conn: Any, dispatch_id: int) -> dict[str, Any]:
@@ -75,10 +121,55 @@ def create_dispatch(new: NewRun, conn: Db) -> dict[str, int]:
     return {"dispatch_id": row["dispatch_id"]}
 
 
+def full_run(conn: Any, dispatch_id: int) -> dict[str, Any]:
+    """A run with its claims, its cost and time, and its summary once it's over."""
+    run = find_run(conn, dispatch_id)
+    claims = run_claims(conn, dispatch_id)
+    over = run["status"] != "running"
+    return {
+        **run,
+        **totals(conn, dispatch_id),
+        "claims": claims,
+        "summary": summary(claims) if over else None,
+    }
+
+
+class Start(BaseModel):
+    n: int = Field(ge=1, le=MAX_AGENTS)
+
+
+@router.post("/api/dispatches/start", operation_id="start_dispatch")
+def start_dispatch(start: Start) -> dict[str, Any]:
+    """Ask the agent's service to start a dispatch with N claim agents at once."""
+    return agent_service.start("/api/dispatches", start.model_dump())
+
+
+@router.get("/api/dispatches/latest", operation_id="get_latest_dispatch")
+def get_latest_dispatch(conn: Db) -> dict[str, Any] | None:
+    """Get the latest dispatch with its claims, or null before the first."""
+    latest = db.row(
+        conn,
+        "SELECT dispatch_id FROM dispatches WHERE kind = 'dispatch'"
+        " ORDER BY dispatch_id DESC LIMIT 1",
+    )
+    return full_run(conn, latest["dispatch_id"]) if latest else None
+
+
+@router.post("/api/dispatches/stop-running", operation_id="stop_running_runs")
+def stop_running_runs(conn: Db) -> dict[str, int]:
+    """Mark every dispatch or evaluation still running as stopped, at startup."""
+    stopped = db.rows(
+        conn,
+        "UPDATE dispatches SET status = 'stopped', finished_at = CURRENT_TIMESTAMP"
+        " WHERE status = 'running' RETURNING dispatch_id",
+    )
+    return {"stopped": len(stopped)}
+
+
 @router.get("/api/dispatches/{dispatch_id}", operation_id="get_dispatch")
 def get_dispatch(dispatch_id: int, conn: Db) -> dict[str, Any]:
-    """Get a dispatch or an evaluation with its model cost and time."""
-    return {**find_run(conn, dispatch_id), **totals(conn, dispatch_id)}
+    """Get a dispatch or an evaluation with its claims, cost, time and summary."""
+    return full_run(conn, dispatch_id)
 
 
 class RunClaims(BaseModel):

@@ -1,19 +1,16 @@
 """The UnderCover backend."""
 
 import json
-import logging
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import Connection
 
-from backend import db, runs
+from backend import agent_service, db, runs
 from backend.payout import Benefit, Line, Payout, Rules
 
 
@@ -31,9 +28,6 @@ app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(runs.router)
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
-DEFAULT_AGENT = "http://127.0.0.1:8002"
-AGENT_TIMEOUT = 5
-logger = logging.getLogger("uvicorn.error")
 
 
 Db = db.Db
@@ -519,28 +513,8 @@ def sign_off(
     set_status(conn, claim_id, "in_progress")
     # The sign-off reaches the agent only once it is saved.
     conn.commit()
-    background.add_task(notify_agent, claim_id)
+    background.add_task(agent_service.resume, claim_id)
     return {"status": "in_progress", "signed_off_by": signoff.handler_id}
-
-
-def agent() -> httpx.Client:
-    """Return a client for the agent's service."""
-    return httpx.Client(
-        base_url=os.getenv("UNDERCOVER_AGENT", DEFAULT_AGENT), timeout=AGENT_TIMEOUT
-    )
-
-
-def notify_agent(claim_id: str) -> None:
-    """Ask the agent's service to pick a signed-off claim back up and pay it.
-
-    The sign-off stands if the agent can't be reached: its next run picks the
-    claim up.
-    """
-    try:
-        with agent() as client:
-            client.post(f"/api/claims/{claim_id}/resume").raise_for_status()
-    except httpx.HTTPError as error:
-        logger.warning("The agent's service didn't take %s: %s", claim_id, error)
 
 
 @app.post("/api/claims/{claim_id}/runs", operation_id="record_run")

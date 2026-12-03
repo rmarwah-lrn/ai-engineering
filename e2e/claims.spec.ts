@@ -1,5 +1,6 @@
 import { type APIRequestContext, expect, test } from "@playwright/test";
-import { AGENT_URL, BACKEND_URL } from "../playwright.config";
+import { BACKEND_URL } from "../playwright.config";
+import { received } from "./agent";
 
 // The tests play the agent's part through the API, so they never call a model.
 async function decide(
@@ -62,10 +63,7 @@ test("a sign-off on the dashboard reaches the agent, which pays the claim", asyn
   await expect(page.getByText(/Signed off by HND-02 on/)).toBeVisible();
   // The backend calls the agent after it answers the sign-off.
   await expect
-    .poll(async () => {
-      const received = await request.get(`${AGENT_URL}/received`);
-      return (await received.json()) as string[];
-    })
+    .poll(async () => (await received(request)).map((post) => post.path))
     .toContain("/api/claims/CLM-1002/resume");
 
   // Play the agent's part: it pays the claim once it is signed off.

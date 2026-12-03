@@ -39,6 +39,7 @@ class Work(TypedDict):
     result: dict[str, Any]
 
 
+MAX_AGENTS = 25
 # OpenAI's client has already retried a rate limit ten times by now, so the
 # dispatcher waits longer between its own tries: 20 seconds, then 40.
 RETRY = RetryPolicy(
@@ -146,7 +147,11 @@ def dispatch(n: int, models: harness.Models, on_line: Callable[[str], None]) -> 
             "tiny": False,
         },
     )["dispatch_id"]
-    for result in run(dispatch_id, n, models):
-        on_line(result["line"])
+    try:
+        for result in run(dispatch_id, n, models):
+            on_line(result["line"])
+    except BaseException:
+        api.send(f"/dispatches/{dispatch_id}/finish", {"status": "stopped"})
+        raise
     api.send(f"/dispatches/{dispatch_id}/finish", {"status": "finished"})
     return dispatch_id

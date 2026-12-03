@@ -131,6 +131,44 @@ export interface Comparison {
   created_at: string;
 }
 
+export interface RunClaim {
+  claim_id: string;
+  status: Status;
+  attempts: number;
+  decision: DecisionKind | null;
+  payout: number | null;
+  paid_amount: number | null;
+}
+
+export interface RunSummary {
+  decisions: Record<DecisionKind, number>;
+  awaiting_signoff: { claim_id: string; payout: number }[];
+  needs_handler: string[];
+  in_progress: string[];
+}
+
+export type RunStatus = "running" | "finished" | "stopped";
+
+export interface Dispatch {
+  dispatch_id: number;
+  kind: "dispatch" | "evaluation";
+  n: number;
+  model: string;
+  reasoning_effort: string;
+  evaluation_set: "evaluation" | "held_out" | null;
+  tiny: boolean;
+  status: RunStatus;
+  started_at: string;
+  finished_at: string | null;
+  seconds: number | null;
+  cost: number;
+  input_tokens: number;
+  output_tokens: number;
+  claim_seconds: number;
+  claims: RunClaim[];
+  summary: RunSummary | null;
+}
+
 export interface Handler {
   handler_id: string;
   name: string;
@@ -149,6 +187,7 @@ function endpoint<T>(path: string): Endpoint<T> {
 export const endpoints = {
   queue: endpoint<QueueEntry[]>("/claims"),
   summary: endpoint<Summary>("/summary"),
+  latestDispatch: endpoint<Dispatch | null>("/dispatches/latest"),
   comparisons: endpoint<Comparison[]>("/comparisons"),
   claim: (id: string) => endpoint<Claim>(`/claims/${id}`),
   steps: (id: string) => endpoint<Step[]>(`/claims/${id}/steps`),
@@ -164,12 +203,24 @@ export async function get<T>({ path }: Endpoint<T>): Promise<T> {
   return (await response.json()) as T;
 }
 
+// A refusal from the backend carries the reason in its detail, when it has one.
+async function refusal(path: string, response: Response): Promise<Error> {
+  const body = (await response.json().catch(() => ({}))) as {
+    detail?: unknown;
+  };
+  return new Error(
+    typeof body.detail === "string"
+      ? body.detail
+      : `${path}: ${String(response.status)}`,
+  );
+}
+
 export async function post(path: string, body: object): Promise<unknown> {
   const response = await fetch(`/api${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`${path}: ${String(response.status)}`);
+  if (!response.ok) throw await refusal(path, response);
   return response.json();
 }
