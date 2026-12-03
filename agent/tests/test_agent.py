@@ -7,7 +7,7 @@ from agent.tests.stubs import stub
 
 
 def test_works_a_claim_from_waiting_to_decided(implementation):
-    reply = main.run("CLM-1001", "t-1", stub(implementation, 420.0))
+    reply = main.run("CLM-1001", stub(implementation, 420.0))
     assert reply == "Approved, $420.00."
     claim = api.fetch("/claims/CLM-1001")
     assert claim["status"] == "decided"
@@ -15,34 +15,34 @@ def test_works_a_claim_from_waiting_to_decided(implementation):
     steps = [s["text"] for s in api.fetch("/claims/CLM-1001/steps")]
     assert steps[0] == "Asked for get_claim"
     assert steps[1].startswith("get_claim(")
-    assert any(s.startswith("pay_claim(") for s in steps)
-    assert steps[-2] == "Replied"
+    assert steps[-3] == "Replied"
+    assert steps[-2].startswith("pay(CLM-1001) -> ")
     assert steps[-1] == "Finished: Approved, $420.00."
 
 
 def test_cannot_pay_over_the_limit_without_sign_off(implementation):
-    main.run("CLM-1001", "t-1", stub(implementation, 1250.0))
+    main.run("CLM-1001", stub(implementation, 1250.0))
     claim = api.fetch("/claims/CLM-1001")
     assert claim["status"] == "awaiting_signoff"
     assert claim["decision"]["paid_amount"] is None
     steps = [s["text"] for s in api.fetch("/claims/CLM-1001/steps")]
-    assert any("sign-off" in s for s in steps if s.startswith("pay_claim("))
+    assert not any(s.startswith("pay(") for s in steps)
 
 
 def test_tools_only_call_the_api(implementation, requests_made):
-    main.run("CLM-1001", "t-1", stub(implementation, 420.0))
+    main.run("CLM-1001", stub(implementation, 420.0))
     assert requests_made
     assert all(path.startswith("/api/") for path in requests_made)
 
 
 def test_records_the_run(implementation):
-    main.run("CLM-1001", "t-1", stub(implementation, 420.0))
+    main.run("CLM-1001", stub(implementation, 420.0))
     (run,) = api.fetch("/claims/CLM-1001")["runs"]
     assert run["implementation"] == implementation
     assert run["model"] == main.DEFAULT_MODEL
-    assert run["input_tokens"] == 500
-    assert run["output_tokens"] == 50
-    assert run["cost"] == pytest.approx(0.006)
+    assert run["input_tokens"] == 400
+    assert run["output_tokens"] == 40
+    assert run["cost"] == pytest.approx(0.005)
 
 
 def test_command_line_works_a_named_claim(implementation, capsys):
@@ -85,7 +85,7 @@ def test_unknown_implementation_stops(monkeypatch):
 
 def test_a_failed_run_puts_the_claim_back_in_the_queue(implementation):
     with pytest.raises(Exception, match="429"):
-        main.run("CLM-1001", "t-1", stub(implementation, 420.0, fail=True))
+        main.run("CLM-1001", stub(implementation, 420.0, fail=True))
     claim = api.fetch("/claims/CLM-1001")
     assert claim["status"] == "waiting"
     assert claim["runs"] == []
@@ -111,14 +111,14 @@ def test_models_retry_when_rate_limited(monkeypatch):
 
 
 def test_records_a_timeline_of_model_and_tool_steps(implementation):
-    main.run("CLM-1001", "t-1", stub(implementation, 420.0))
+    main.run("CLM-1001", stub(implementation, 420.0))
     steps = api.fetch("/claims/CLM-1001/steps")
     kinds = [s["kind"] for s in steps]
     # Tools asked for together can finish in any order, so count them.
     assert kinds[0] == "model"
     assert kinds[-1] == "note"
     assert {k: kinds.count(k) for k in set(kinds)} == {
-        "model": 5,
+        "model": 4,
         "tool": 5,
         "read": 1,
         "note": 1,
@@ -132,7 +132,7 @@ def test_records_a_timeline_of_model_and_tool_steps(implementation):
         s["input_tokens"] == 100 and s["output_tokens"] == 10 for s in model_steps
     )
     assert [s["cost"] for s in model_steps] == pytest.approx(
-        [0.001, 0.001, 0.001, 0.001, 0.002]
+        [0.001, 0.001, 0.001, 0.002]
     )
     assert all(s["seconds"] >= 0 for s in steps)
     tool_steps = [s for s in steps if s["kind"] == "tool"]
@@ -140,7 +140,7 @@ def test_records_a_timeline_of_model_and_tool_steps(implementation):
 
 
 def test_reads_sections_instead_of_the_whole_wording(implementation, requests_made):
-    main.run("CLM-1001", "t-1", stub(implementation, 420.0))
+    main.run("CLM-1001", stub(implementation, 420.0))
     reads = [s for s in api.fetch("/claims/CLM-1001/steps") if s["kind"] == "read"]
     assert [s["text"] for s in reads] == ["Policy wording, 3. Trip Delay"]
     assert "/api/documents/policy_wording/sections/3" in requests_made
@@ -162,6 +162,6 @@ def test_a_claim_left_in_progress_is_released_when_the_next_run_starts(
 
 def test_a_failed_run_counts_an_attempt(implementation, monkeypatch):
     with pytest.raises(Exception, match="429"):
-        main.run("CLM-1001", "t-1", stub(implementation, 420.0, fail=True))
+        main.run("CLM-1001", stub(implementation, 420.0, fail=True))
     claim = api.fetch("/claims/CLM-1001")
     assert (claim["status"], claim["attempts"]) == ("waiting", 1)

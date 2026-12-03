@@ -15,7 +15,8 @@ from dataclasses import asdict
 from typing import Any, Literal
 
 from agent import api
-from agent.main import IMPLEMENTATIONS, execute, model_name, stopped
+from agent.claim_graph import Claims
+from agent.main import IMPLEMENTATIONS, model_name, stopped, work
 from agent.usage import Job, Step
 
 DryTools = tuple[list[Callable[..., str]], dict[str, Any]]
@@ -51,15 +52,26 @@ def dry_tools() -> DryTools:
         )
         return json.dumps({"status": "decided"})
 
-    @functools.wraps(api.pay_claim)
-    def pay_claim(claim_id: str, amount: float) -> str:
-        captured["paid"] = amount
-        return json.dumps({"status": "paid", "amount": amount})
-
     dry: dict[str, Callable[..., str]] = {
-        t.__name__: t for t in (get_claim, record_decision, pay_claim)
+        t.__name__: t for t in (get_claim, record_decision)
     }
     return [dry.get(t.__name__, t) for t in api.TOOLS], captured
+
+
+def dry_claims(captured: dict[str, Any]) -> Claims:
+    """The backend as the graph sees it in a dry run: the captured decision."""
+
+    def read(claim_id: str) -> dict[str, Any]:
+        if "decision" not in captured:
+            return {"status": "in_progress", "decision": None}
+        decision = {**captured, "paid_amount": captured.get("paid")}
+        return {"status": "decided", "decision": decision}
+
+    def pay(claim_id: str) -> str:
+        captured["paid"] = captured["payout"]
+        return json.dumps({"status": "paid", "amount": captured["paid"]})
+
+    return Claims(read, pay)
 
 
 def compare_claim(claim_id: str, impl: str, batch: str, llm: Any = None) -> dict:
@@ -72,7 +84,8 @@ def compare_claim(claim_id: str, impl: str, batch: str, llm: Any = None) -> dict
     started = time.perf_counter()
     tokens = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
     try:
-        outcome = execute(job, impl, llm, api.get_instructions("claim"))
+        claims = dry_claims(captured)
+        outcome = work(job, claim_id, impl, llm, claims)
         tokens = {
             "input_tokens": outcome.input_tokens,
             "output_tokens": outcome.output_tokens,

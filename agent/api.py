@@ -90,11 +90,6 @@ def record_decision(
     return call("POST", f"/claims/{claim_id}/decision", body).text
 
 
-def pay_claim(claim_id: str, amount: float) -> str:
-    """Pay an approved claim exactly its payout, in US dollars."""
-    return call("POST", f"/claims/{claim_id}/payment", {"amount": amount}).text
-
-
 TOOLS: list[Callable[..., str]] = [
     get_claim,
     get_policy,
@@ -103,8 +98,18 @@ TOOLS: list[Callable[..., str]] = [
     search_documents,
     read_section,
     record_decision,
-    pay_claim,
 ]
+
+
+def read_claim(claim_id: str) -> dict[str, Any]:
+    """Read a claim's status and decision."""
+    return fetch(f"/claims/{claim_id}")
+
+
+def pay(claim_id: str) -> str:
+    """Pay an approved claim its payout. Paying is our code's step, not a tool."""
+    payout = read_claim(claim_id)["decision"]["payout"]
+    return call("POST", f"/claims/{claim_id}/payment", {"amount": payout}).text
 
 
 def get_instructions(agent: Literal["queue", "claim"]) -> str:

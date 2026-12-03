@@ -11,8 +11,9 @@ from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 
-from agent import api, langchain_agent, openai_agent
-from agent.usage import Job, Outcome, Step
+from agent import api, claim_graph, langchain_agent, openai_agent
+from agent.claim_graph import Claims
+from agent.usage import Job, Outcome, Step, describe
 
 load_dotenv(override=True)
 
@@ -74,18 +75,42 @@ def execute(job: Job, impl: str, llm: Any, instructions: str) -> Outcome:
     return langchain_agent.run(job, instructions, llm or model())
 
 
+def pay_if_due(job: Job, claim_id: str, claims: Claims) -> None:
+    """Pay an approval that needs no sign-off, as the graph's pay step does."""
+    if claim_graph.next_step(claims.read(claim_id)) == "pay":
+        started = time.perf_counter()
+        result = claims.pay(claim_id)
+        seconds = time.perf_counter() - started
+        job.on_step(Step("tool", describe("pay", claim_id, result), seconds))
+
+
+def work(job: Job, claim_id: str, impl: str, llm: Any, claims: Claims) -> Outcome:
+    """Work one claim: the graph on LangChain, or the Agents SDK then the payment."""
+    instructions = api.get_instructions("claim")
+    if impl == "openai":
+        outcome = execute(job, impl, llm, instructions)
+        pay_if_due(job, claim_id, claims)
+        return outcome
+    graph = claim_graph.build(llm or model(), instructions, job, claims)
+    return claim_graph.run(graph, job, claim_graph.start(job, claim_id), [], {})
+
+
+API_CLAIMS = Claims(read=api.read_claim, pay=api.pay)
+
+
 def stopped(error: Exception) -> Step:
     """Describe why a run stopped."""
     return Step("note", f"Stopped: {type(error).__name__}: {str(error)[:300]}")
 
 
-def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
+def run(claim_id: str, llm: Any = None) -> str:
     """Run the claim agent on one claim, record its steps and stats, return its reply.
 
-    A run that fails, or ends without a decision, counts a failed attempt.
+    Each attempt has its own thread. A run that fails, or ends without a decision,
+    counts a failed attempt.
     """
     impl = implementation()
-    instructions = api.get_instructions("claim")
+    thread_id = f"{claim_id}-attempt-{api.read_claim(claim_id)['attempts'] + 1}"
     api.start_claim(claim_id)
     started = time.perf_counter()
 
@@ -94,7 +119,7 @@ def run(claim_id: str, thread_id: str, llm: Any = None) -> str:
 
     try:
         job = Job(f"Claim {claim_id}", thread_id, api.TOOLS, on_step)
-        outcome = execute(job, impl, llm, instructions)
+        outcome = work(job, claim_id, impl, llm, API_CLAIMS)
     except Exception as error:
         on_step(stopped(error))
         api.release_claim(claim_id)

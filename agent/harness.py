@@ -112,7 +112,7 @@ def ignore(step: Step) -> None:
 def work_one(claim_id: str, llm: Any = None) -> str:
     """Work one claim with a fresh claim agent and describe the result in a line."""
     try:
-        main.run(claim_id, f"{claim_id}-attempt", llm)
+        main.run(claim_id, llm)
     except Exception as error:  # a failed claim must never stop the run
         status = api.fetch(f"/claims/{claim_id}")["status"]
         after = {

@@ -37,10 +37,6 @@ def turns(payout: float, claim_id: str = "CLM-1001") -> list[dict[str, Any]]:
             "cost": 0.001,
         },
         {"calls": [("record_decision", decision)], "cost": 0.001},
-        {
-            "calls": [("pay_claim", {"claim_id": claim_id, "amount": payout})],
-            "cost": 0.001,
-        },
         {"text": f"Approved, ${payout:,.2f}.", "cost": 0.002},
     ]
 

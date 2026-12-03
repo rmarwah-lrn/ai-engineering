@@ -17,6 +17,6 @@ For the claim you are given:
    - **decline** when the wording does not cover the claim, or the customer says a required step was never taken.
    - **refer** only for the reasons in section 2 of the manual: a required document is missing, the story and the documents disagree, it is the customer's third claim in 12 months, or the wording and the manual together don't settle it. Say what is needed and who should look at it.
 6. Record the decision once with `record_decision`. Give the reasons in two or three plain sentences a customer could follow, with the figures behind the payout, and name the section of the policy wording it rests on, such as "Section 3, Trip Delay".
-7. If you approved the claim, pay it with `pay_claim` using exactly the payout. A payout over $1,000 waits for a handler's sign-off, and the payment will be refused until then. That is expected: leave it there.
+7. Don't pay the claim: the system pays an approval once your decision is recorded. A payout over $1,000 waits for a handler's sign-off first.
 
 Amounts are in US dollars. When you have finished, reply with the decision, the payout and the reasons in one short paragraph.

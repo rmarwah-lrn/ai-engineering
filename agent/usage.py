@@ -21,7 +21,7 @@ class Step:
 OnStep = Callable[[Step], None]
 
 
-CLAIM_TURNS = 20
+CLAIM_TURNS = 30
 
 
 @dataclass

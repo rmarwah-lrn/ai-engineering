@@ -43,7 +43,7 @@ def test_records_both_implementations(requests_made, capsys):
     assert (langchain["decision"], langchain["payout"]) == ("approve", 420.0)
     assert (openai["decision"], openai["payout"]) == ("approve", 400.0)
     assert langchain["policy_section"] == "Section 3, Trip Delay"
-    assert langchain["input_tokens"] == 500
+    assert langchain["input_tokens"] == 400
     assert langchain["cost"] > 0
     kinds = [s["kind"] for s in langchain["steps"]]
     assert kinds[0] == "model"
