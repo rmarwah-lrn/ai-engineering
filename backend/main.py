@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import Connection
 
-from backend import agent_service, db, runs
+from backend import agent_service, db, evaluations, runs
 from backend.payout import Benefit, Line, Payout, Rules
 
 
@@ -26,6 +26,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(runs.router)
+app.include_router(evaluations.router)
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 
@@ -86,24 +87,28 @@ def list_claims(conn: Db) -> list[dict[str, Any]]:
         conn,
         """SELECT c.claim_id, c.status, c.data, d.decision, d.payout
            FROM claims c LEFT JOIN decisions d USING (claim_id)
-           ORDER BY c.position""",
+           WHERE c.evaluation_id IS NULL ORDER BY c.position""",
     )
     return [queue_entry(row) for row in rows]
 
 
 @app.get("/api/summary", operation_id="get_queue_summary")
 def get_queue_summary(conn: Db) -> dict[str, Any]:
-    """Summarize the queue: statuses, decisions, money and the agent's runs."""
+    """Summarize the queue, without evaluations' copies: statuses, money, runs."""
     statuses = dict.fromkeys(
         ("waiting", "in_progress", "awaiting_signoff", "decided", "needs_handler"), 0
     )
     for row in db.rows(
-        conn, "SELECT status, COUNT(*) AS n FROM claims GROUP BY status"
+        conn,
+        "SELECT status, COUNT(*) AS n FROM claims WHERE evaluation_id IS NULL"
+        " GROUP BY status",
     ):
         statuses[row["status"]] = row["n"]
     decisions = dict.fromkeys(("approve", "decline", "refer"), 0)
     for row in db.rows(
-        conn, "SELECT decision, COUNT(*) AS n FROM decisions GROUP BY decision"
+        conn,
+        "SELECT d.decision, COUNT(*) AS n FROM decisions d JOIN claims c"
+        " USING (claim_id) WHERE c.evaluation_id IS NULL GROUP BY d.decision",
     ):
         decisions[row["decision"]] = row["n"]
     money = db.row(
@@ -114,14 +119,17 @@ def get_queue_summary(conn: Db) -> dict[str, Any]:
              COALESCE(SUM(d.paid_amount), 0) AS paid,
              COALESCE(SUM(CASE WHEN c.status = 'awaiting_signoff'
                           THEN d.payout END), 0) AS awaiting_signoff
-           FROM decisions d JOIN claims c USING (claim_id)""",
+           FROM decisions d JOIN claims c USING (claim_id)
+           WHERE c.evaluation_id IS NULL""",
     )
     runs = db.rows(
         conn,
         """SELECT implementation, COUNT(*) AS runs, SUM(seconds) AS seconds,
                   AVG(seconds) AS average_seconds, SUM(input_tokens) AS input_tokens,
                   SUM(output_tokens) AS output_tokens, SUM(cost) AS cost
-           FROM runs GROUP BY implementation ORDER BY implementation""",
+           FROM runs r JOIN claims c USING (claim_id)
+           WHERE c.evaluation_id IS NULL
+           GROUP BY implementation ORDER BY implementation""",
     )
     return {
         "statuses": statuses,
@@ -150,7 +158,7 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     # One query for the claim and its decision: each is a round trip to Supabase.
     row = db.row(
         conn,
-        "SELECT c.data, c.status, c.attempts, d.* FROM claims c"
+        "SELECT c.data, c.status, c.attempts, c.evaluation_id, d.* FROM claims c"
         " LEFT JOIN decisions d USING (claim_id) WHERE c.claim_id = :claim_id",
         claim_id=claim_id,
     )
@@ -166,6 +174,7 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
         **json.loads(row["data"]),
         "status": row["status"],
         "attempts": row["attempts"],
+        "evaluation_id": row["evaluation_id"],
         "decision": decision if row["decision"] else None,
         "runs": runs,
     }
@@ -499,6 +508,14 @@ def sign_off(
     claim_id: str, signoff: SignOff, conn: Db, background: BackgroundTasks
 ) -> dict[str, Any]:
     """Sign off a payout over the approval limit, for the agent to pay."""
+    if db.row(
+        conn,
+        "SELECT 1 FROM claims WHERE claim_id = :claim_id AND evaluation_id IS NOT NULL",
+        claim_id=claim_id,
+    ):
+        raise HTTPException(
+            409, f"{claim_id} is an evaluation's copy: nobody signs it off"
+        )
     if status_of(conn, claim_id) != "awaiting_signoff":
         raise HTTPException(409, f"{claim_id} is not waiting for sign-off")
     handler = find(conn, "handlers", "handler_id", signoff.handler_id)

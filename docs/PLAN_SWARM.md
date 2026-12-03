@@ -141,12 +141,20 @@ Notes:
 
 Success criteria:
 
-- [ ] pytest: an evaluation on stub models leaves the queue page's counts and every queue claim as they were.
-- [ ] pytest: its held claims count as finished and their saved progress is cleared.
-- [ ] pytest: the measures match ones worked out by hand for a small scripted set (a right approval, a wrong amount, a wrongful decline, a needless referral, an undecided claim).
-- [ ] pytest: `get_claim` on a copy holds nothing from the handlers' decisions, and a sign-off on a copy is refused.
-- [ ] pytest: each evaluation records its set, N, the model and the reasoning effort, and each claim's decision, payout, reason, cost and time.
-- [ ] `npm run check` passes.
+- [x] pytest: an evaluation on stub models leaves the queue page's counts and every queue claim as they were.
+- [x] pytest: its held claims count as finished and their saved progress is cleared.
+- [x] pytest: the measures match ones worked out by hand for a small scripted set (a right approval, a wrong amount, a wrongful decline, a needless referral, an undecided claim).
+- [x] pytest: `get_claim` on a copy holds nothing from the handlers' decisions, and a sign-off on a copy is refused.
+- [x] pytest: each evaluation records its set, N, the model and the reasoning effort, and each claim's decision, payout, reason, cost and time.
+- [x] `npm run check` passes.
+
+Notes:
+- I opened `data/evals/` only for its layout (file names, field names, counts). The held-out claims use our existing policies and customers, and each set has five `tiny` claims. Nothing from the handlers' decisions was printed.
+- Seeding stores the held-out claims in `held_out_claims` and only what scoring needs from the handlers' decisions (decision, payout, tiny) in `answer_key`. Only `backend/evaluations.py` reads `answer_key`: making the copies reads which claims are tiny, and scoring reads the answers once the copies are worked.
+- A copy is a row in `claims` with a new id, such as `EV7-CLM-1001` (written into its data too), its `evaluation_id` and the id it copies. The queue, its summary and the dispatcher leave copies out, and a sign-off on a copy is refused with 409. `get_claim` on a copy says which evaluation it belongs to, for the dashboard.
+- An approval within the limit is paid on the copy, as the claim agent does today; it's a copy, so no money moves. A held approval counts as finished and its thread is deleted once the claims are worked.
+- An evaluation is a row in `dispatches` with kind `evaluation`, so its cost, time and Langfuse tag work as a dispatch's do. The dispatcher's `list_claims` asks the backend for the copies when the run is an evaluation.
+- The test for copies holding nothing of the answers checks each handler's reason and calculation as a flag, so a failure never prints them.
 
 ## Phase 5: The Scoreboard page
 

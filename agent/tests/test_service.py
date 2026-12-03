@@ -106,3 +106,12 @@ def test_the_service_waits_for_the_backend(monkeypatch):
     monkeypatch.setattr(service.time, "sleep", lambda seconds: None)
     service.stop_running_runs()
     assert tries == ["/dispatches/stop-running"] * 3
+
+
+def test_an_evaluation_started_on_the_dashboard_is_scored(agent):
+    body = {"n": 5, "evaluation_set": "held_out", "tiny": True}
+    assert api.send("/evaluations/start", body) == {"status": "starting"}
+    wait_for_the_run()
+    (evaluation,) = api.fetch("/evaluations")
+    assert (evaluation["status"], evaluation["n"]) == ("finished", 5)
+    assert evaluation["measures"]["claims"] == 5

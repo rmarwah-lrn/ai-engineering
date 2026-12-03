@@ -14,19 +14,22 @@ runs alone, but lets the error stop the whole graph when it is one of several
 import operator
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.errors import NodeError
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import RetryPolicy, Send
 
-from agent import api, harness, main
+from agent import api, checkpoints, harness, main
+
+Kind = Literal["dispatch", "evaluation"]
 
 
 class Dispatch(TypedDict):
-    """What the dispatcher keeps for one run."""
+    """What the dispatcher keeps for one run: a dispatch or an evaluation."""
 
     dispatch_id: int
+    kind: Kind
     claims: list[str]
     results: Annotated[list[dict[str, Any]], operator.add]
 
@@ -67,9 +70,17 @@ def claims_to_work() -> list[str]:
     ]
 
 
+def copies(evaluation_id: int) -> list[str]:
+    """An evaluation's own copies of its set's claims, made by the backend."""
+    return api.send(f"/evaluations/{evaluation_id}/copies")["claim_ids"]
+
+
 def list_claims(state: Dispatch) -> dict[str, Any]:
     """The claims to work in this run, recorded with the run."""
-    claims = claims_to_work()
+    if state["kind"] == "evaluation":
+        claims = copies(state["dispatch_id"])
+    else:
+        claims = claims_to_work()
     api.send(f"/dispatches/{state['dispatch_id']}/claims", {"claim_ids": claims})
     return {"claims": claims}
 
@@ -128,30 +139,72 @@ def build(models: harness.Models) -> Any:
     return builder.compile()
 
 
-def run(dispatch_id: int, n: int, models: harness.Models) -> list[dict[str, Any]]:
-    """Work a dispatch's claims with at most n claim agents at once."""
-    result = build(models).invoke({"dispatch_id": dispatch_id}, {"max_concurrency": n})
+def run(
+    dispatch_id: int, kind: Kind, n: int, models: harness.Models
+) -> list[dict[str, Any]]:
+    """Work a run's claims with at most n claim agents at once."""
+    result = build(models).invoke(
+        {"dispatch_id": dispatch_id, "kind": kind}, {"max_concurrency": n}
+    )
     return result.get("results", [])
 
 
-def dispatch(n: int, models: harness.Models, on_line: Callable[[str], None]) -> int:
-    """Record a dispatch, work its claims and finish it; return its id."""
-    dispatch_id = api.send(
-        "/dispatches",
-        {
-            "kind": "dispatch",
-            "n": n,
-            "model": main.model_name(),
-            "reasoning_effort": main.effort_label(),
-            "evaluation_set": None,
-            "tiny": False,
-        },
-    )["dispatch_id"]
+def record(kind: Kind, n: int, evaluation_set: str | None, tiny: bool) -> int:
+    """Record the start of a dispatch or an evaluation; return its id."""
+    new = {
+        "kind": kind,
+        "n": n,
+        "model": main.model_name(),
+        "reasoning_effort": main.effort_label(),
+        "evaluation_set": evaluation_set,
+        "tiny": tiny,
+    }
+    return api.send("/dispatches", new)["dispatch_id"]
+
+
+def work_and_finish(
+    dispatch_id: int,
+    kind: Kind,
+    n: int,
+    models: harness.Models,
+    on_line: Callable[[str], None],
+) -> None:
+    """Work a run's claims, then record that it finished, or stopped partway."""
     try:
-        for result in run(dispatch_id, n, models):
+        for result in run(dispatch_id, kind, n, models):
             on_line(result["line"])
+        if kind == "evaluation":
+            clear_held(dispatch_id)
     except BaseException:
         api.send(f"/dispatches/{dispatch_id}/finish", {"status": "stopped"})
         raise
     api.send(f"/dispatches/{dispatch_id}/finish", {"status": "finished"})
+
+
+def dispatch(n: int, models: harness.Models, on_line: Callable[[str], None]) -> int:
+    """Work the queue with n claim agents at once; return the dispatch's id."""
+    dispatch_id = record("dispatch", n, None, False)
+    work_and_finish(dispatch_id, "dispatch", n, models, on_line)
     return dispatch_id
+
+
+def evaluate(
+    n: int,
+    evaluation_set: str,
+    tiny: bool,
+    models: harness.Models,
+    on_line: Callable[[str], None],
+) -> int:
+    """Work copies of a labelled set, whole or its tiny claims, with n claim
+    agents at once; return the evaluation's id. The backend scores it."""
+    evaluation_id = record("evaluation", n, evaluation_set, tiny)
+    work_and_finish(evaluation_id, "evaluation", n, models, on_line)
+    return evaluation_id
+
+
+def clear_held(evaluation_id: int) -> None:
+    """Nobody signs off an evaluation's copy: an approval held for sign-off counts
+    as finished, and its saved progress is cleared."""
+    for claim in api.fetch(f"/dispatches/{evaluation_id}")["claims"]:
+        if claim["status"] == "awaiting_signoff":
+            checkpoints.saver().delete_thread(main.thread_of(claim))

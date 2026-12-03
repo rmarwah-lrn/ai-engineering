@@ -62,6 +62,29 @@ Table(
     Column("status", Text, nullable=False),
     Column("data", Text, nullable=False),
     zero("attempts", Integer),
+    # An evaluation's copy of a claim: never in the queue or a dispatch.
+    Column("evaluation_id", Integer),
+    Column("copy_of", Text),
+)
+# The held-out claims, out of the queue: evaluations work copies of them.
+Table(
+    "held_out_claims",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    Column("data", Text, nullable=False),
+)
+# The handlers' decisions on both labelled sets. Only the scoring of an
+# evaluation reads them, after the claim agents have finished: no claim
+# operation does, and the agent never asks.
+Table(
+    "answer_key",
+    metadata,
+    Column("evaluation_set", Text, primary_key=True),
+    Column("claim_id", Text, primary_key=True),
+    Column("decision", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    zero("tiny", Integer),
 )
 Table(
     "policies",
@@ -229,7 +252,11 @@ LATER_COLUMNS = {
         "dispatch_id": "INTEGER",
         "reasoning_effort": "TEXT NOT NULL DEFAULT 'none'",
     },
-    "claims": {"attempts": "INTEGER NOT NULL DEFAULT 0"},
+    "claims": {
+        "attempts": "INTEGER NOT NULL DEFAULT 0",
+        "evaluation_id": "INTEGER",
+        "copy_of": "TEXT",
+    },
     "decisions": {"signed_off_at": "TIMESTAMP", "paid_at": "TIMESTAMP"},
 }
 
@@ -361,7 +388,8 @@ RETIRED_TABLES = ("todos", "queue_runs")
 
 
 def seed() -> None:
-    """Rebuild the database from the files in data/, never data/evals/."""
+    """Rebuild the database from the files in data/, with the held-out claims and
+    the answer key from data/evals/ in tables of their own."""
     with connect() as conn:
         create_schema(conn)
         for retired in RETIRED_TABLES:  # the queue agent's, before the dispatcher
@@ -401,3 +429,41 @@ def seed() -> None:
                 for name, file in documents.items()
             ],
         )
+        seed_evaluation_sets(conn)
+
+
+# The labelled sets: the queue's claims with the handlers' decisions, and the
+# held-out claims with theirs.
+ANSWERS = {
+    "evaluation": "evals/decisions.json",
+    "held_out": "evals/held_out_decisions.json",
+}
+
+
+def seed_evaluation_sets(conn: Connection) -> None:
+    """Store the held-out claims, out of the queue, and the answer key."""
+    run(
+        conn,
+        "INSERT INTO held_out_claims (claim_id, position, data)"
+        " VALUES (:claim_id, :position, :data)",
+        [
+            {"claim_id": c["claim_id"], "position": i, "data": json.dumps(c)}
+            for i, c in enumerate(load("evals/held_out_claims.json"))
+        ],
+    )
+    run(
+        conn,
+        "INSERT INTO answer_key (evaluation_set, claim_id, decision, payout, tiny)"
+        " VALUES (:evaluation_set, :claim_id, :decision, :payout, :tiny)",
+        [
+            {
+                "evaluation_set": evaluation_set,
+                "claim_id": answer["claim_id"],
+                "decision": answer["decision"],
+                "payout": answer["payout"],
+                "tiny": int(bool(answer["tiny"])),
+            }
+            for evaluation_set, name in ANSWERS.items()
+            for answer in load(name)
+        ],
+    )

@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -77,6 +78,21 @@ class NewDispatch(BaseModel):
 def start_dispatch(new: NewDispatch) -> dict[str, str]:
     """Start a dispatch with N claim agents at once, answering at once."""
     in_background(lambda: dispatcher.dispatch(new.n, models, print))
+    return {"status": "starting"}
+
+
+class NewEvaluation(BaseModel):
+    n: int = Field(ge=1, le=dispatcher.MAX_AGENTS)
+    evaluation_set: Literal["evaluation", "held_out"]
+    tiny: bool
+
+
+@app.post("/api/evaluations", operation_id="start_evaluation")
+def start_evaluation(new: NewEvaluation) -> dict[str, str]:
+    """Start an evaluation of a labelled set with N claim agents, answering at once."""
+    in_background(
+        lambda: dispatcher.evaluate(new.n, new.evaluation_set, new.tiny, models, print)
+    )
     return {"status": "starting"}
 
 
