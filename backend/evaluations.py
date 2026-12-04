@@ -11,6 +11,12 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
+from sklearn.metrics import (
+    cohen_kappa_score,
+    confusion_matrix,
+    precision_score,
+    recall_score,
+)
 
 from backend import agent_service, db, langfuse_scores
 from backend.db import Db
@@ -139,33 +145,45 @@ def scored_claims(conn: Any, evaluation: dict[str, Any]) -> list[dict[str, Any]]
     return [score(row) for row in rows]
 
 
-def share(hits: list[bool]) -> float | None:
-    """The share of hits, or None when there is nothing to count."""
-    return mean(hits) if hits else None
+def answers(claims: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """The handlers' decisions and the agent's, claim by claim."""
+    return [c["expected_decision"] for c in claims], [c["scored_as"] for c in claims]
+
+
+def approvals(claims: list[dict[str, Any]]) -> tuple[list[bool], list[bool]]:
+    """Whether the handler and the agent approved each claim: an approval is the
+    positive, as in the labs."""
+    handler, agent = answers(claims)
+    return [d == "approve" for d in handler], [d == "approve" for d in agent]
+
+
+def precision(claims: list[dict[str, Any]]) -> float | None:
+    """Of the agent's approvals, the share the handler approved; None without any."""
+    handler, agent = approvals(claims)
+    return float(precision_score(handler, agent)) if any(agent) else None
+
+
+def recall(claims: list[dict[str, Any]]) -> float | None:
+    """Of the handler's approvals, the share the agent approved; None without any."""
+    handler, agent = approvals(claims)
+    return float(recall_score(handler, agent)) if any(handler) else None
 
 
 def kappa(claims: list[dict[str, Any]]) -> float | None:
-    """Cohen's kappa: how much more often the agent agrees than chance would give."""
-    observed = mean(c["decision_right"] for c in claims)
-    expected = sum(
-        mean(c["scored_as"] == d for c in claims)
-        * mean(c["expected_decision"] == d for c in claims)
-        for d in DECISIONS
-    )
-    return None if expected == 1 else (observed - expected) / (1 - expected)
+    """Cohen's kappa: how much more often the agent agrees than chance would give.
+    It can't be worked out when both put every claim under the same decision."""
+    handler, agent = answers(claims)
+    if len(set(handler) | set(agent)) == 1:
+        return None
+    return float(cohen_kappa_score(handler, agent, labels=list(DECISIONS)))
 
 
 def confusion(claims: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     """How many claims of each handler's decision (rows) got each agent's (columns)."""
+    matrix = confusion_matrix(*answers(claims), labels=list(DECISIONS))
     return {
-        handler: {
-            agent: sum(
-                c["expected_decision"] == handler and c["scored_as"] == agent
-                for c in claims
-            )
-            for agent in DECISIONS
-        }
-        for handler in DECISIONS
+        handler: {agent: int(matrix[i][j]) for j, agent in enumerate(DECISIONS)}
+        for i, handler in enumerate(DECISIONS)
     }
 
 
@@ -177,21 +195,8 @@ def measures(claims: list[dict[str, Any]], run_seconds: float | None) -> dict[st
         "claims": len(claims),
         "decision_accuracy": mean(c["decision_right"] for c in claims),
         "accuracy": mean(c["right"] for c in claims),
-        # An approval is the positive, as in the labs.
-        "precision": share(
-            [
-                c["expected_decision"] == "approve"
-                for c in claims
-                if c["scored_as"] == "approve"
-            ]
-        ),
-        "recall": share(
-            [
-                c["scored_as"] == "approve"
-                for c in claims
-                if c["expected_decision"] == "approve"
-            ]
-        ),
+        "precision": precision(claims),
+        "recall": recall(claims),
         "kappa": kappa(claims),
         "confusion": confusion(claims),
         "cost_of_mistakes": sum(c["mistake_cost"] for c in claims),
