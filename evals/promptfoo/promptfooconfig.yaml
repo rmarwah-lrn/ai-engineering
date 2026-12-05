@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+# The claim agent on the evaluation set's five tiny claims, with each model the
+# claim agent may use, side by side. Run with `npm run eval:models`, then
+# `npm run eval:models:view` for the report. It calls real models: about 5 cents.
+description: The claim agent, model by model
+
+# The provider ignores the prompt: it runs the claim agent's own instructions.
+prompts:
+  - "Claim {{position}} of the evaluation set"
+
+providers:
+  - id: file://provider.py
+    label: GPT-6 Luna, low
+    config: { model: openai/gpt-6-luna, reasoning_effort: low }
+  - id: file://provider.py
+    label: DeepSeek V4.1 Flash, low
+    config: { model: deepseek/deepseek-v4.1-flash, reasoning_effort: low }
+  - id: file://provider.py
+    label: Gemini 3.5 Flash Lite, low
+    config: { model: google/gemini-3.5-flash-lite, reasoning_effort: low }
+
+tests:
+  - vars: { position: 1 }
+  - vars: { position: 2 }
+  - vars: { position: 3 }
+  - vars: { position: 4 }
+  - vars: { position: 5 }
+
+defaultTest:
+  assert:
+    - type: javascript
+      metric: right decision
+      value: output.decision_right === true
+    - type: javascript
+      metric: payout within a dollar
+      value: output.right === true
+    - type: javascript
+      metric: no mistake cost
+      value: "output.mistake_cost === 0 ? true : { pass: false, score: 0, reason: 'Mistake cost $' + output.mistake_cost }"
+
+evaluateOptions:
+  # OpenRouter allows a new account 20 calls a minute on some models.
+  maxConcurrency: 2

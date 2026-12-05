@@ -1,0 +1,6 @@
+{
+  "right_decision": 0.58,
+  "payout_within_a_dollar": 0.54,
+  "precision": 0.73,
+  "recall": 0.61
+}

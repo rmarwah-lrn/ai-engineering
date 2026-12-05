@@ -16,6 +16,8 @@ The claims pilot from `docs/PLAN.md` is built: all eleven phases. The agent's ha
 - `npm run seed`: rebuild Supabase from `data/` and the answer key, clearing every decision, dispatch and evaluation; `uv run -m backend.seed` rebuilds the SQLite database
 - `uv run -m agent CLM-1001`: carry on with any claim left in progress, then work one named claim (the backend must be running). Without a claim id it says to start a dispatch on the dashboard.
 - `uv run --env-file .env -m backend.send_scores 3 4`: send earlier evaluations' scores to Langfuse again
+- `npm run eval:deepeval`: score the latest finished evaluation with DeepEval, with `npm run dev` running; `npm run eval:deepeval -- 3` scores evaluation 3. No model is called. It checks the pass rates and precision and recall against `evals/thresholds.json` and exits with 1 when one falls short, as a CI gate would
+- `npm run eval:models`: compare the claim agent on GPT-6 Luna, DeepSeek V4.1 Flash and Gemini 3.5 Flash Lite with promptfoo, on the evaluation set's five tiny claims, each on a scratch SQLite backend (about 5 cents; Supabase and the queue are untouched); `npm run eval:models:view` opens promptfoo's report
 - `uv run -m agent.compare`: dry-run both implementations on every claim and show the result on the Compare page; `uv run -m agent.compare CLM-1001 CLM-1002` compares some
 
 `MODEL_NAME` in `.env` chooses the model, such as `openrouter/free`; the default is `openai/gpt-6-luna` with low reasoning effort, and another model runs with no reasoning effort, recorded as `none`. `AGENT_IMPL` chooses the implementation: `langchain` (the default) or `openai`, such as `AGENT_IMPL=openai uv run -m agent CLM-1002` (in PowerShell, set `$env:AGENT_IMPL="openai"` first).
