@@ -1,3 +1,29 @@
+# Agent Harness Engineering
+
+An end-to-end claims agent harness that turns a one-claim pilot into a recoverable queue run: a queue agent plans the work, starts a fresh claim subagent for each claim, records section-level document reads, retries failures, enforces a claim cap, and leaves repeated failures for a human handler.
+
+## Architecture
+
+```text
+queue agent → waiting-claim tools → fresh claim subagent → policy/manual lookup
+     │                 │                    │
+     └── to-do list ───┴── retry/release ───┴── decision or handler escalation
+```
+
+The implementation is plain Python around the existing runners, with durable queue runs, to-do state, recovery, document section search, and dashboard visibility. The harness plan's tests cover caps, retries, handler escalation, missed-claim checks, and the queue/claim split.
+
+## Run
+
+```bash
+uv sync
+uv run -m agent --limit 5
+npm run check
+```
+
+The full implementation and design are in [`docs/HARNESS.md`](docs/HARNESS.md) and [`docs/PLAN_HARNESS.md`](docs/PLAN_HARNESS.md).
+
+---
+
 # AI FDE: The Forward Deployed Engineer & Agentic AI Architect
 
 ## UnderCover Agent: the Travel Insurance Platform
